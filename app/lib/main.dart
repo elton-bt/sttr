@@ -308,7 +308,11 @@ class _ControlPageState extends State<ControlPage> {
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(color: color.withOpacity(0.18), borderRadius: BorderRadius.circular(14), border: Border.all(color: color)),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color),
+      ),
       child: Row(children: [Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)), const SizedBox(width: 8), Text(text)]),
     );
   }

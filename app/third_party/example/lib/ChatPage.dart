@@ -41,15 +41,15 @@ class _ChatPage extends State<ChatPage> {
   void initState() {
     super.initState();
 
-    BluetoothConnection.toAddress(widget.server.address).then((connection) {
+    BluetoothConnection.toAddress(widget.server.address).then((conn) {
       print('Connected to the device');
-      connection = connection;
+      connection = conn;
       setState(() {
         isConnecting = false;
         isDisconnecting = false;
       });
 
-      connection.input!.listen(_onDataReceived).onDone(() {
+      conn.input!.listen(_onDataReceived).onDone(() {
         // Example: Detect which side closed the connection
         // There should be `isDisconnecting` flag to show are we are (locally)
         // in middle of disconnecting process, should be set before calling
@@ -92,11 +92,6 @@ class _ChatPage extends State<ChatPage> {
             : MainAxisAlignment.start,
         children: <Widget>[
           Container(
-            child: Text(
-                (text) {
-                  return text == '/shrug' ? '¯\\_(ツ)_/¯' : text;
-                }(message.text.trim()),
-                style: TextStyle(color: Colors.white)),
             padding: EdgeInsets.all(12.0),
             margin: EdgeInsets.only(bottom: 8.0, left: 8.0, right: 8.0),
             width: 222.0,
@@ -104,6 +99,11 @@ class _ChatPage extends State<ChatPage> {
                 color:
                     message.whom == clientID ? Colors.blueAccent : Colors.grey,
                 borderRadius: BorderRadius.circular(7.0)),
+            child: Text(
+                (text) {
+                  return text == '/shrug' ? '¯\\_(ツ)_/¯' : text;
+                }(message.text.trim()),
+                style: TextStyle(color: Colors.white)),
           ),
         ],
       );
