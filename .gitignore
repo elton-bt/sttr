@@ -1,0 +1,25 @@
+# General
+.DS_Store
+Thumbs.db
+
+# VS Code
+.vscode/
+
+# PlatformIO
+.pio/
+*.bin
+*.elf
+*.hex
+*.o
+*.d
+
+# Flutter / Dart
+build/
+.dart_tool/
+.packages
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/
+android/.gradle/
+ios/Pods/
+**/.DS_Store
