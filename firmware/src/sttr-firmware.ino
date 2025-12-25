@@ -17,8 +17,17 @@ Adafruit_DCMotor *motorBackSpin = AFMS.getMotor(2);
 // Servomotores: base e reservatório
 Servo servoBase;
 Servo servoReservatorio;
-int anguloAtual = 90; // Posição inicial do servo (meio)
+// Ângulo físico desejado da base (em graus). O valor enviado ao servo pode ser corrigido via TRIM.
+int anguloAtual = 90; // Posição inicial: reto para frente
 bool oscilando = false; // Estado da oscilação
+
+// Ajuste fino do zero do servo da base.
+// Se ao mandar 90° a base fica ~10° para a ESQUERDA, use +10 aqui.
+// Se ficar para a DIREITA, use um valor negativo.
+const int SERVO_BASE_TRIM_GRAUS = -10;
+
+const int SERVO_BASE_MIN_GRAUS = 75;
+const int SERVO_BASE_MAX_GRAUS = 105;
 
 // Variáveis e estados iniciais dos motores
 int velocidadeTopSpin = 0;
@@ -37,6 +46,8 @@ void enviarAnguloBase();
 void enviarVelocidadeTopSpin();
 void enviarVelocidadeBackSpin();
 void enviarFreqOscilacao();
+
+void escreverBase(int anguloDesejado);
 
 // Variável para receber os comandos via serial
 char comando = 0;
@@ -66,7 +77,7 @@ void setup() {
   // Configuração dos servos
   servoReservatorio.attach(10);   // Pino de servo disponível no shield v2 -  9 servo 1
   servoBase.attach(9);          // Segundo pino de servo disponível no shield v2 - 10 servo2
-  servoBase.write(anguloAtual);
+  escreverBase(anguloAtual);
   servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
 
   pararMotores();
@@ -175,7 +186,7 @@ void loop() {
           int novoAngulo = ajustarAngulo(anguloAtual - stepAngulacao);
           if (novoAngulo != anguloAtual) {
             anguloAtual = novoAngulo;
-            servoBase.write(anguloAtual);
+            escreverBase(anguloAtual);
             Serial.print("Base direita ângulo: ");
             Serial.println(anguloAtual);
           }
@@ -188,7 +199,7 @@ void loop() {
           int novoAngulo = ajustarAngulo(anguloAtual + stepAngulacao);
           if (novoAngulo != anguloAtual) {
             anguloAtual = novoAngulo;
-            servoBase.write(anguloAtual);
+            escreverBase(anguloAtual);
             Serial.print("Base esquerda ângulo: ");
             Serial.println(anguloAtual);
           }
@@ -295,7 +306,7 @@ void loop() {
     float offset = 90.0;    // ângulo central
     float alvo = offset + amplitude * sin(2 * PI * freqOscilacao * t);
     anguloAtual = anguloAtual + 0.20f * (alvo - anguloAtual); // filtro para suavizar
-    servoBase.write((int)anguloAtual);
+    escreverBase((int)anguloAtual);
   }  
 }
 
@@ -308,9 +319,15 @@ int ajustarVelocidade(int velocidade) {
 
 // Função para ajustar ângulo do servo motor dentro do limite de 75 a 105
 int ajustarAngulo(int angulo) {
-  if (angulo > 105) return 105;
-  if (angulo < 75) return 75;
+  if (angulo > SERVO_BASE_MAX_GRAUS) return SERVO_BASE_MAX_GRAUS;
+  if (angulo < SERVO_BASE_MIN_GRAUS) return SERVO_BASE_MIN_GRAUS;
   return angulo;
+}
+
+void escreverBase(int anguloDesejado) {
+  int anguloLimitado = ajustarAngulo(anguloDesejado);
+  int comandoServo = constrain(anguloLimitado + SERVO_BASE_TRIM_GRAUS, 0, 180);
+  servoBase.write(comandoServo);
 }
 
 
@@ -326,7 +343,7 @@ void configurarPosicao(int topSpin, int backSpin, int angulo) {
   motorBackSpin->setSpeed(velocidadeBackSpin);
   motorBackSpin->run(FORWARD);
 
-  servoBase.write(anguloAtual);
+  escreverBase(anguloAtual);
 
   Serial.println("Configuração de posição realizada:");
   Serial.print("TopSpin: ");
@@ -350,7 +367,7 @@ void pararMotores() {
   oscilando = false;
 
   servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
-  servoBase.write(anguloAtual);
+  escreverBase(anguloAtual);
 }
 
 // Função para limitar o pulso do servo do reservatório
