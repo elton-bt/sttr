@@ -15,7 +15,7 @@ class PingPongBotApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NSTTR Bot',
+      title: 'STTRobot',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: const ColorScheme.dark(
@@ -286,7 +286,7 @@ class _ControlPageState extends State<ControlPage> {
       children: [
         const Icon(Icons.sports_tennis, color: Color(0xFF17c3b2), size: 30),
         const SizedBox(width: 8),
-        Text('NSTTR Bot', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
+        Text('STTRobot', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
         const Spacer(),
         _statusChip(),
       ],

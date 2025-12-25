@@ -13,7 +13,7 @@ void main() {
   testWidgets('App renders header and controls', (WidgetTester tester) async {
     await tester.pumpWidget(const PingPongBotApp());
 
-    expect(find.text('NSTTR Bot'), findsOneWidget);
+    expect(find.text('STTRobot'), findsOneWidget);
     expect(find.text('Conexão Bluetooth'), findsOneWidget);
     expect(find.text('Conectar'), findsWidgets);
   });
