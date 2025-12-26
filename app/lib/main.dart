@@ -754,6 +754,7 @@ class _ControlPageState extends State<ControlPage> {
                 Expanded(
                   child: Column(
                     children: [
+                      Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium), // <-- adicionado
                       Text('${_oscillationPercent} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
                       Text('Faixa 0 - 100 / passo 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
                     ],
