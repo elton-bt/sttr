@@ -67,7 +67,6 @@ class _ControlPageState extends State<ControlPage> {
   final FlutterBluetoothSerial _bluetooth = FlutterBluetoothSerial.instance;
   BluetoothConnection? _connection;
 
-  // ===== Estado que estava faltando (quebrava build) =====
   BluetoothState _adapterState = BluetoothState.UNKNOWN;
   List<BluetoothDevice> _bondedDevices = <BluetoothDevice>[];
   BluetoothDevice? _selectedDevice;
@@ -642,10 +641,11 @@ class _ControlPageState extends State<ControlPage> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              // Opcional: deixa a faixa/passo mais “certinho” visualmente
-              'Faixa ${_spinMin.toStringAsFixed(2)}-${_spinMax.toStringAsFixed(2)} / passo ${_spinStep.toStringAsFixed(2)}',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+            Center(
+              child: Text(
+                '${_spinMin.toStringAsFixed(2)}-${_spinMax.toStringAsFixed(2)} / ${_spinStep.toStringAsFixed(2)}',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+              ),
             ),
           ],
         ),
@@ -697,7 +697,9 @@ class _ControlPageState extends State<ControlPage> {
               ],
             ),
             const SizedBox(height: 6),
-            Text('Faixa 0 - 100 / passo 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+            Center(
+              child: Text('0-100 / 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+            ),
           ],
         ),
       ),
@@ -754,8 +756,9 @@ class _ControlPageState extends State<ControlPage> {
                 Expanded(
                   child: Column(
                     children: [
+                      Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium), // <-- adicionado
                       Text('${_oscillationPercent} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                      Text('Faixa 0 - 100 / passo 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+                      Text('0-100 / 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
                     ],
                   ),
                 ),
