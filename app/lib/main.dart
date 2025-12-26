@@ -5,6 +5,38 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
 
+class LogStore {
+  LogStore._();
+
+  static final ValueNotifier<String> value = ValueNotifier<String>('');
+
+  static void clear() => value.value = '';
+
+  static void prepend(String entry) {
+    value.value = '$entry\n${value.value}';
+  }
+}
+
+class AppIcon extends StatelessWidget {
+  const AppIcon({super.key, this.size = 32});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: Image.asset(
+        'tooling/icons/sttrobot_icon_e_256.png',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => const Icon(Icons.sports_tennis, color: Color(0xFF17c3b2)),
+      ),
+    );
+  }
+}
+
 void main() {
   runApp(const PingPongBotApp());
 }
@@ -90,8 +122,8 @@ class _AppShellState extends State<AppShell> {
             label: 'Home',
           ),
           NavigationDestination(
-            icon: Icon(Icons.fitness_center_outlined),
-            selectedIcon: Icon(Icons.fitness_center),
+            icon: Icon(Icons.sports_tennis_outlined),
+            selectedIcon: Icon(Icons.sports_tennis),
             label: 'Treinos',
           ),
           NavigationDestination(
@@ -127,7 +159,7 @@ class TrainingsPage extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.fitness_center, color: Color(0xFFff9f1c), size: 30),
+                  const AppIcon(size: 34),
                   const SizedBox(width: 8),
                   Text('Treinos', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
                 ],
@@ -203,67 +235,71 @@ class InfoPage extends StatelessWidget {
             ),
           ),
           width: double.infinity,
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(Icons.info, color: Color(0xFF17c3b2), size: 30),
-                  const SizedBox(width: 8),
-                  Text('Info', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Sobre o projeto', style: Theme.of(context).textTheme.headlineSmall),
-                      const SizedBox(height: 8),
-                      Text(
-                        'STTRobot é um robô lançador de bolas de tênis de mesa, com firmware em Arduino e app Flutter. Este app controla rotações, reservatório e ângulos em tempo real.',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: const [
-                          _InfoTile(title: 'Firmware', subtitle: 'Arduino + Bluetooth'),
-                          _InfoTile(title: 'App', subtitle: 'Flutter Android'),
-                          _InfoTile(title: 'Bluetooth', subtitle: 'Série clássica HC-05/06'),
-                        ],
-                      ),
-                    ],
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const AppIcon(size: 48),
+                    const SizedBox(width: 10),
+                    Text('Info', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Sobre o projeto', style: Theme.of(context).textTheme.headlineSmall),
+                        const SizedBox(height: 8),
+                        Text(
+                          'STTRobot é um robô lançador de bolas de tênis de mesa, com firmware em Arduino e app Flutter. Este app controla rotações, reservatório e ângulos em tempo real.',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 12,
+                          children: const [
+                            _InfoTile(title: 'Firmware', subtitle: 'Arduino + Bluetooth'),
+                            _InfoTile(title: 'App', subtitle: 'Flutter Android'),
+                            _InfoTile(title: 'Bluetooth', subtitle: 'Série clássica HC-05/06'),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Contribua', style: Theme.of(context).textTheme.headlineSmall),
-                      const SizedBox(height: 8),
-                      Text('Quer ajudar? Abra issues, mande PRs ou compartilhe feedback.', style: Theme.of(context).textTheme.bodyMedium),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: const [
-                          Icon(Icons.groups, color: Color(0xFFff9f1c)),
-                          SizedBox(width: 6),
-                          Text('Comunidade aberta', style: TextStyle(fontWeight: FontWeight.w600)),
-                        ],
-                      ),
-                    ],
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Contribua', style: Theme.of(context).textTheme.headlineSmall),
+                        const SizedBox(height: 8),
+                        Text('Quer ajudar? Abra issues, mande PRs ou compartilhe feedback.', style: Theme.of(context).textTheme.bodyMedium),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: const [
+                            Icon(Icons.groups, color: Color(0xFFff9f1c)),
+                            SizedBox(width: 6),
+                            Text('Comunidade aberta', style: TextStyle(fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 16),
+                const LogPanel(),
+              ],
+            ),
           ),
         ),
       ),
@@ -315,6 +351,60 @@ class _InfoTile extends StatelessWidget {
   }
 }
 
+class LogPanel extends StatelessWidget {
+  const LogPanel({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.list_alt, color: Color(0xFF17c3b2)),
+                const SizedBox(width: 8),
+                Text('Log', style: Theme.of(context).textTheme.headlineSmall),
+                const Spacer(),
+                IconButton(
+                  onPressed: LogStore.clear,
+                  icon: const Icon(Icons.delete_outline),
+                  tooltip: 'Limpar log',
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ValueListenableBuilder<String>(
+              valueListenable: LogStore.value,
+              builder: (context, log, _) {
+                return Container(
+                  constraints: const BoxConstraints(minHeight: 120, maxHeight: 220),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0f1624),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: SingleChildScrollView(
+                    reverse: true,
+                    child: Text(
+                      log.isEmpty ? 'Sem eventos ainda.' : log,
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class ControlPage extends StatefulWidget {
   const ControlPage({super.key});
 
@@ -332,8 +422,6 @@ class _ControlPageState extends State<ControlPage> {
 
   bool _isConnecting = false;
   bool _autoReconnect = true;
-
-  String _log = '';
 
   StreamSubscription<BluetoothState>? _btStateSub;
   StreamSubscription<Uint8List>? _rxSub;
@@ -710,9 +798,7 @@ class _ControlPageState extends State<ControlPage> {
     final now = TimeOfDay.now();
     final stamp = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     if (!mounted) return;
-    setState(() {
-      _log = '$stamp  $text\n$_log';
-    });
+    LogStore.prepend('$stamp  $text');
   }
 
   // clamp tipado (corrige o retorno num do clamp())
@@ -741,8 +827,6 @@ class _ControlPageState extends State<ControlPage> {
                 _buildConnectionCard(),
                 const SizedBox(height: 12),
                 _buildControlsGrid(),
-                const SizedBox(height: 12),
-                _logCard(),
               ],
             ),
           ),
@@ -754,7 +838,7 @@ class _ControlPageState extends State<ControlPage> {
   Widget _buildHeader() {
     return Row(
       children: [
-        const Icon(Icons.sports_tennis, color: Color(0xFF17c3b2), size: 30),
+        const AppIcon(size: 34),
         const SizedBox(width: 8),
         Text('STTRobot', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
         const Spacer(),
@@ -1090,50 +1174,6 @@ class _ControlPageState extends State<ControlPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
               ),
               child: const Text('STOP', style: TextStyle(fontSize: 16)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _logCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.list_alt, color: Color(0xFF17c3b2)),
-                const SizedBox(width: 8),
-                Text('Log', style: Theme.of(context).textTheme.headlineSmall),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => setState(() => _log = ''),
-                  icon: const Icon(Icons.delete_outline),
-                  tooltip: 'Limpar log',
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              constraints: const BoxConstraints(minHeight: 120, maxHeight: 200),
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0f1624),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.white10),
-              ),
-              child: SingleChildScrollView(
-                reverse: true,
-                child: Text(
-                  _log.isEmpty ? 'Sem eventos ainda.' : _log,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                ),
-              ),
             ),
           ],
         ),
