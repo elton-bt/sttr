@@ -725,7 +725,7 @@ class _ControlPageState extends State<ControlPage> {
             const SizedBox(height: 12),
             Row(
               children: [
-                _circleButton(Icons.keyboard_arrow_left, () => _changeAngle(true)),
+                _circleButton(Icons.keyboard_arrow_left, () => _changeAngle(true), enabled: !_oscillating),
                 Expanded(
                   child: Column(
                     children: [
@@ -734,7 +734,7 @@ class _ControlPageState extends State<ControlPage> {
                     ],
                   ),
                 ),
-                _circleButton(Icons.keyboard_arrow_right, () => _changeAngle(false)),
+                _circleButton(Icons.keyboard_arrow_right, () => _changeAngle(false), enabled: !_oscillating),
               ],
             ),
             const Divider(height: 24),
@@ -888,18 +888,18 @@ class _ControlPageState extends State<ControlPage> {
     );
   }
 
-  Widget _circleButton(IconData icon, VoidCallback onTap) {
+  Widget _circleButton(IconData icon, VoidCallback onTap, {bool enabled = true}) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
       child: Material(
-        color: const Color(0xFF24344d),
+        color: const Color(0xFF24344d).withOpacity(enabled ? 1.0 : 0.45),
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: onTap,
+          onTap: enabled ? onTap : null,
           child: Padding(
             padding: const EdgeInsets.all(10),
-            child: Icon(icon, size: 26, color: Colors.white),
+            child: Icon(icon, size: 26, color: Colors.white.withOpacity(enabled ? 1.0 : 0.45)),
           ),
         ),
       ),
@@ -965,9 +965,7 @@ class _ControlPageState extends State<ControlPage> {
   }
 
   void _changeAngle(bool left) {
-    // Mapeamento conforme firmware:
-    // J = “esquerda” (no seu firmware atual soma step)
-    // I = “direita” (no seu firmware atual subtrai step)
+    if (_oscillating) return; // não permite ajuste manual com oscilação ligada
     setState(() {
       if (left) {
         _angle = _clampInt(_angle + _angleStep, _angleMin, _angleMax);
@@ -975,7 +973,6 @@ class _ControlPageState extends State<ControlPage> {
         _angle = _clampInt(_angle - _angleStep, _angleMin, _angleMax);
       }
     });
-
     _sendCommand(left ? 'J' : 'I');
   }
 
