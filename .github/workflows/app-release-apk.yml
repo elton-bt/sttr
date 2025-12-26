@@ -1,0 +1,212 @@
+name: App - Pipeline (Tag + Release + APK)
+
+on:
+  pull_request:
+    types: [closed]
+    branches: ["main"]
+    paths:
+      - 'app/**'
+      - '.github/**'
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: "Tipo de mudança (marco-no-projeto | nova-feature | bug-fix)"
+        required: false
+        default: "bug-fix"
+
+concurrency:
+  group: app-pipeline-main
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  prepare-tag:
+    name: Preparar nova tag
+    if: |
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true) ||
+      (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    outputs:
+      tipo: ${{ steps.tipo.outputs.tipo }}
+      new_tag: ${{ steps.bump.outputs.new_tag }}
+      version_name: ${{ steps.bump.outputs.version_name }}
+      build_number: ${{ steps.bump.outputs.build_number }}
+      previous_tag: ${{ steps.prev.outputs.previous_tag }}
+      target_sha: ${{ steps.sha.outputs.target_sha }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.merge_commit_sha || 'main' }}
+
+      - name: Determinar SHA alvo (merge commit)
+        id: sha
+        shell: bash
+        run: |
+          set -euo pipefail
+          target_sha="${{ github.event.pull_request.merge_commit_sha }}"
+          if [[ -z "$target_sha" ]]; then
+            target_sha="$(git rev-parse HEAD)"
+          fi
+          echo "target_sha=$target_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Extrair tipo de mudança
+        id: tipo
+        shell: bash
+        run: |
+          set -euo pipefail
+          tipo=""
+
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            tipo="${{ inputs.tipo }}"
+          else
+            body_file="$(mktemp)"
+            printf '%s' "${{ github.event.pull_request.body }}" > "$body_file"
+
+            if grep -qiE "\\[[xX]\\]\\s*marco-no-projeto" "$body_file"; then
+              tipo="marco-no-projeto"
+            elif grep -qiE "\\[[xX]\\]\\s*nova-feature" "$body_file"; then
+              tipo="nova-feature"
+            elif grep -qiE "\\[[xX]\\]\\s*bug-fix" "$body_file"; then
+              tipo="bug-fix"
+            fi
+          fi
+
+          if [[ -z "$tipo" ]]; then
+            echo "Nenhuma opção marcada corretamente em 'tipo:'" >&2
+            echo "Dica: marque uma opção no PR template: marco-no-projeto | nova-feature | bug-fix" >&2
+            exit 1
+          fi
+
+          echo "tipo=$tipo" >> "$GITHUB_OUTPUT"
+
+      - name: Obter última tag
+        id: prev
+        shell: bash
+        run: |
+          set -euo pipefail
+          last_tag="$(git tag -l 'v*.*.*' --sort=-v:refname | head -n 1 || true)"
+          echo "previous_tag=$last_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Calcular nova tag
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          prev="${{ steps.prev.outputs.previous_tag }}"
+
+          if [[ -z "$prev" ]]; then
+            major=1
+            minor=0
+            patch=0
+          else
+            base="${prev#v}"
+            IFS='.' read -r major minor patch <<< "$base"
+
+            case "${{ steps.tipo.outputs.tipo }}" in
+              bug-fix)
+                patch=$((patch + 1))
+                ;;
+              nova-feature)
+                minor=$((minor + 1))
+                patch=0
+                ;;
+              marco-no-projeto)
+                major=$((major + 1))
+                minor=0
+                patch=0
+                ;;
+              *)
+                echo "Tipo inválido: ${{ steps.tipo.outputs.tipo }}" >&2
+                exit 1
+                ;;
+            esac
+          fi
+
+          version_name="${major}.${minor}.${patch}"
+          new_tag="v${version_name}"
+          build_number="$(git rev-list --count "${{ steps.sha.outputs.target_sha }}")"
+
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "new_tag=$new_tag" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+
+  build-and-release:
+    name: Build APK + Release
+    needs: prepare-tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare-tag.outputs.target_sha }}
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build release APK
+        run: |
+          flutter build apk --release \
+            --build-name "${{ needs.prepare-tag.outputs.version_name }}" \
+            --build-number "${{ needs.prepare-tag.outputs.build_number }}"
+
+      - name: Upload artifact (Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Create and push git tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ needs.prepare-tag.outputs.new_tag }}"
+          target_sha="${{ needs.prepare-tag.outputs.target_sha }}"
+          if git rev-parse "$tag" >/dev/null 2>&1; then
+            echo "Tag já existe: $tag"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" "$target_sha" -m "Release $tag"
+          git push origin "$tag"
+
+      - name: Publish GitHub Release + attach APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-tag.outputs.new_tag }}
+          name: Release ${{ needs.prepare-tag.outputs.new_tag }}
+          generate_release_notes: true
+          body: |
+            App atualizado com build automático.
+
+            Tipo de mudança: ${{ needs.prepare-tag.outputs.tipo }}
+            Tag anterior: ${{ needs.prepare-tag.outputs.previous_tag }}
+            Build number (Android versionCode): ${{ needs.prepare-tag.outputs.build_number }}
+          files: |
+            app/build/app/outputs/flutter-apk/app-release.apk

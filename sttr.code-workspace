@@ -8,6 +8,7 @@
 		}
 	],
 	"settings": {
-		"java.configuration.updateBuildConfiguration": "interactive"
+		"java.configuration.updateBuildConfiguration": "interactive",
+		"ansible.python.interpreterPath": "/usr/bin/python"
 	}
 }

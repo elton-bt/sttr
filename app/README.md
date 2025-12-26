@@ -2,6 +2,24 @@
 
 A new Flutter project.
 
+## Versionamento (Android/iOS)
+
+- A versão principal do app fica em `version:` no `pubspec.yaml`.
+- No Android, `versionName` e `versionCode` são derivados dessa versão (ou podem ser sobrescritos no build com flags).
+
+### Build local com build number automático
+
+Gera um APK release usando:
+- `build-name`: última tag `vX.Y.Z` (se existir), senão o `version:` do `pubspec.yaml`
+- `build-number`: contagem de commits do git
+
+```bash
+bash tooling/build_apk.sh
+```
+
+Saída: `build/app/outputs/flutter-apk/app-release.apk`
+
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.
