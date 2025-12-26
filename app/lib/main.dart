@@ -14,6 +14,9 @@ class PingPongBotApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const defaultBtnBg = Color(0xFF24344d);
+    const defaultBtnFg = Colors.white;
+
     return MaterialApp(
       title: 'STTRobot',
       debugShowCheckedModeBanner: false,
@@ -31,13 +34,17 @@ class PingPongBotApp extends StatelessWidget {
           headlineSmall: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, letterSpacing: 0.3),
           bodyMedium: TextStyle(fontSize: 14, letterSpacing: 0.25),
         ),
+
         cardTheme: CardThemeData(
           color: const Color(0xFF11182a),
           elevation: 6,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
+
+        elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: defaultBtnBg,
+            foregroundColor: defaultBtnFg,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             textStyle: const TextStyle(fontWeight: FontWeight.w700),
@@ -59,96 +66,351 @@ class ControlPage extends StatefulWidget {
 class _ControlPageState extends State<ControlPage> {
   final FlutterBluetoothSerial _bluetooth = FlutterBluetoothSerial.instance;
   BluetoothConnection? _connection;
-  StreamSubscription<BluetoothState>? _stateSubscription;
+
+  // ===== Estado que estava faltando (quebrava build) =====
   BluetoothState _adapterState = BluetoothState.UNKNOWN;
-  List<BluetoothDevice> _bondedDevices = [];
+  List<BluetoothDevice> _bondedDevices = <BluetoothDevice>[];
   BluetoothDevice? _selectedDevice;
+
   bool _isConnecting = false;
   bool _autoReconnect = true;
+
   String _log = '';
 
-  double _topSpin = 20;
-  double _backSpin = 20;
+  StreamSubscription<BluetoothState>? _btStateSub;
+  StreamSubscription<Uint8List>? _rxSub;
+
+  // Escala do app: 0.00 -> 10.00 com passo 0.25
+  static const double _spinMin = 0.0;
+  static const double _spinMax = 10.0;
+  static const double _spinStep = 0.25;
+
+  double _topSpin = 0.0;   // FIX: inicia em 0
+  double _backSpin = 0.0;  // FIX: inicia em 0
   int _reservoirPulse = 1200;
   bool _reservoirOn = false;
   int _angle = 90;
   bool _oscillating = false;
   double _oscillationFreq = 0.34;
 
+  // rx buffer
+  String _rxBuffer = '';
+
+  // Reservatório (ajuste local para UI; firmware manda telemetria *P..%*)
+  static const int _reservoirPulseMin = 1000; // rápido
+  static const int _reservoirPulseMax = 1400; // lento
+  static const int _reservoirPulseStep = 40;  // passo = 10% da faixa (400us)
+
+  // Oscilação (percentual 0-100, passo 10; 10% = 0.20 Hz, 100% = 0.80 Hz)
+  static const double _oscMin = 0.20;
+  static const double _oscMax = 0.80;
+  static const int _oscStepPct = 10;
+  DateTime? _lastOscChangeAt;
+  int? _lastOscTargetPct;
+
+  // Ângulo (UI; firmware manda telemetria *Q..*)
+  static const int _angleMin = 75;
+  static const int _angleMax = 105;
+  static const int _angleStep = 2;
+
+  double _lastTopSpin = 0.0;
+  double _lastBackSpin = 0.0;
+
+  // Pequena janela para ignorar telemetria “atrasada” logo após um toque local
+  DateTime? _lastTopSpinChangeAt;
+  DateTime? _lastBackSpinChangeAt;
+  static const _telemetryGrace = Duration(milliseconds: 700); // mantém
+
+  DateTime? _lastReservoirChangeAt; // <-- novo
+  int? _lastReservoirTargetPct;     // <-- novo
+
+  // Simplificado: só arredonda e limita
+  double _sanitizeSpinUpdate(double prev, double incoming) {
+    return _clamp(_roundToStep(incoming, _spinStep), _spinMin, _spinMax);
+  }
+
   @override
   void initState() {
     super.initState();
     _initBluetooth();
+
+    // Mantém UI sincronizada com liga/desliga do adaptador
+    _btStateSub = _bluetooth.onStateChanged().listen((state) {
+      if (!mounted) return;
+      setState(() => _adapterState = state);
+
+      // Se o BT desligar, derruba conexão local e limpa status
+      if (state == BluetoothState.STATE_OFF) {
+        _disconnect();
+      }
+    });
+  }
+
+  Timer? _syncTimer; // <-- adiciona
+
+  void _scheduleSync() {
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(milliseconds: 120), () => _sendCommand('?'));
   }
 
   @override
   void dispose() {
-    _stateSubscription?.cancel();
+    _syncTimer?.cancel();
+    _btStateSub?.cancel();
+    _rxSub?.cancel();
     _connection?.dispose();
+    _connection = null;
     super.dispose();
   }
 
-  // Considera conectado se a conexão existe; alguns firmwares não atualizam isConnected corretamente.
-  bool get _isConnected => _connection != null;
+  bool get _isConnected => _connection?.isConnected ?? false;
 
   Future<void> _initBluetooth() async {
-    final state = await _bluetooth.state;
-    final devices = await _bluetooth.getBondedDevices();
+    try {
+      final state = await _bluetooth.state;
+      final devices = await _bluetooth.getBondedDevices();
 
-    _stateSubscription = _bluetooth.onStateChanged().listen((event) {
-      setState(() => _adapterState = event);
-      if (event == BluetoothState.STATE_OFF) {
-        _disconnect();
-      }
-    });
-
-    setState(() {
-      _adapterState = state;
-      _bondedDevices = devices;
-      _selectedDevice = devices.isNotEmpty ? devices.first : null;
-    });
+      if (!mounted) return;
+      setState(() {
+        _adapterState = state;
+        _bondedDevices = devices;
+        _selectedDevice = devices.isNotEmpty ? devices.first : null;
+      });
+    } catch (e) {
+      _appendLog('Falha ao inicializar Bluetooth: $e');
+    }
   }
 
   Future<void> _refreshBonded() async {
-    final devices = await _bluetooth.getBondedDevices();
-    setState(() {
-      _bondedDevices = devices;
-      if (devices.where((d) => d.address == _selectedDevice?.address).isEmpty) {
-        _selectedDevice = devices.isNotEmpty ? devices.first : null;
+    try {
+      final devices = await _bluetooth.getBondedDevices();
+      if (!mounted) return;
+      setState(() {
+        _bondedDevices = devices;
+        if (devices.where((d) => d.address == _selectedDevice?.address).isEmpty) {
+          _selectedDevice = devices.isNotEmpty ? devices.first : null;
+        }
+      });
+    } catch (e) {
+      _appendLog('Falha ao atualizar pareados: $e');
+    }
+  }
+
+  double _roundToStep(double value, double step) => (value / step).round() * step;
+
+  double _pwmToLevel(int pwm) {
+    // compat opcional se algum firmware antigo ainda mandar PWM:
+    // agora: 0..60 -> 0..10
+    const pwmMin = 0.0;
+    const pwmMax = 60.0;
+    const levelMin = _spinMin; // 0.0
+    const levelMax = _spinMax; // 10.0
+    final clamped = pwm.clamp(pwmMin.toInt(), pwmMax.toInt()).toDouble();
+    final t = (clamped - pwmMin) / (pwmMax - pwmMin); // 0..1
+    final level = levelMin + t * (levelMax - levelMin);
+    return _clamp(_roundToStep(level, _spinStep), 0.0, _spinMax);
+  }
+
+  void _handleTelemetryLine(String rawLine) {
+    final line = rawLine.trim();
+    if (line.isEmpty) return;
+
+    // Oscilação (estado): *S0* / *S1*
+    final mOscState = RegExp(r'^\*S([01])\*$').firstMatch(line);
+    if (mOscState != null) {
+      final v = mOscState.group(1) == '1';
+      setState(() => _oscillating = v);
+      return;
+    }
+
+    // TopSpin: *N<level>*
+    final mTop = RegExp(r'^\*N([0-9]+(?:\.[0-9]+)?)\*$').firstMatch(line);
+    if (mTop != null) {
+      final v = double.tryParse(mTop.group(1)!);
+      if (v != null) {
+        final normalized = (v > _spinMax)
+            ? _pwmToLevel(v.round())
+            : _clamp(_roundToStep(v, _spinStep), 0.0, _spinMax);
+
+        // Se acabamos de apertar o botão e a telemetria diverge mais de 1 passo, ignora
+        final recentlyChanged = _lastTopSpinChangeAt != null &&
+            DateTime.now().difference(_lastTopSpinChangeAt!) <= _telemetryGrace;
+        final delta = (normalized - _topSpin).abs();
+        if (recentlyChanged && delta > _spinStep + 1e-6) {
+          return;
+        }
+
+        setState(() {
+          _topSpin = _sanitizeSpinUpdate(_lastTopSpin, normalized);
+          _lastTopSpin = _topSpin;
+        });
       }
-    });
+      return;
+    }
+
+    // BackSpin: *O<level>*
+    final mBack = RegExp(r'^\*O([0-9]+(?:\.[0-9]+)?)\*$').firstMatch(line);
+    if (mBack != null) {
+      final v = double.tryParse(mBack.group(1)!);
+      if (v != null) {
+        final normalized = (v > _spinMax)
+            ? _pwmToLevel(v.round())
+            : _clamp(_roundToStep(v, _spinStep), 0.0, _spinMax);
+
+        final recentlyChanged = _lastBackSpinChangeAt != null &&
+            DateTime.now().difference(_lastBackSpinChangeAt!) <= _telemetryGrace;
+        final delta = (normalized - _backSpin).abs();
+        if (recentlyChanged && delta > _spinStep + 1e-6) {
+          return;
+        }
+
+        setState(() {
+          _backSpin = _sanitizeSpinUpdate(_lastBackSpin, normalized);
+          _lastBackSpin = _backSpin;
+        });
+      }
+      return;
+    }
+
+    // Ângulo: *Q<angulo>*  (ex: *Q90*)
+    final mAngle = RegExp(r'^\*Q([0-9]{1,3})\*$').firstMatch(line);
+    if (mAngle != null) {
+      final v = int.tryParse(mAngle.group(1)!);
+      if (v != null) setState(() => _angle = v);
+      return;
+    }
+
+    // Reservatório (%): *P<percent>%* (ex: *P80%*), ou *P0%* (off)
+    final mRes = RegExp(r'^\*P([0-9]{1,3})%\*$').firstMatch(line);
+    if (mRes != null) {
+      final p = int.tryParse(mRes.group(1)!);
+      if (p != null) {
+        final percent = p.clamp(0, 100);
+        final percentRounded = ((percent + 5) / 10).floor() * 10;
+
+        final recentlyChanged = _lastReservoirChangeAt != null &&
+            DateTime.now().difference(_lastReservoirChangeAt!) <= _telemetryGrace;
+
+        if (recentlyChanged &&
+            _lastReservoirTargetPct != null &&
+            percentRounded != _lastReservoirTargetPct) {
+          return;
+        }
+
+        setState(() {
+          _reservoirOn = percentRounded > 0;
+          if (_reservoirOn) {
+            final pctSafe = percentRounded.clamp(10, 100); // mínimo 10% ligado
+            final t = pctSafe / 100.0;
+            final pulso = _reservoirPulseMax - t * (_reservoirPulseMax - _reservoirPulseMin);
+            _reservoirPulse = pulso.round().clamp(_reservoirPulseMin, _reservoirPulseMax);
+          } else {
+            _reservoirPulse = 1500; // parado
+          }
+        });
+      }
+      return;
+    }
+
+    // Oscilação (%): *R<percent>%* (ex: *R40%* ou *R0%* desligado)
+    final mOsc = RegExp(r'^\*R([0-9]{1,3})%\*$').firstMatch(line);
+    if (mOsc != null) {
+      final p = int.tryParse(mOsc.group(1)!);
+      if (p != null) {
+        final percent = p.clamp(0, 100);
+        final percentRounded = ((percent + 5) / 10).floor() * 10;
+
+        final recentlyChanged = _lastOscChangeAt != null &&
+            DateTime.now().difference(_lastOscChangeAt!) <= _telemetryGrace;
+
+        if (recentlyChanged &&
+            _lastOscTargetPct != null &&
+            percentRounded != _lastOscTargetPct) {
+          return;
+        }
+
+        setState(() {
+          _oscillating = percentRounded > 0 ? _oscillating : false;
+          if (percentRounded > 0) {
+            final pctSafe = percentRounded.clamp(10, 100);
+            final t = (pctSafe - 10) / 90.0;
+            _oscillationFreq = _oscMin + t * (_oscMax - _oscMin);
+          } else {
+            _oscillationFreq = _oscMin; // padrão ao religar
+          }
+        });
+      }
+      return;
+    }
+
+    _appendLog('Arduino -> $line');
   }
 
   Future<void> _connect() async {
     if (_selectedDevice == null || _isConnecting || _isConnected) return;
+
+    if (_adapterState == BluetoothState.STATE_OFF) {
+      _appendLog('Bluetooth do celular/PC está desligado.');
+      return;
+    }
+
     setState(() => _isConnecting = true);
     try {
       final conn = await BluetoothConnection.toAddress(_selectedDevice!.address);
+      if (!mounted) return;
+
       setState(() {
         _connection = conn;
         _isConnecting = false;
         _appendLog('Conectado a ${_selectedDevice!.name ?? _selectedDevice!.address}');
       });
 
-      _connection?.input?.listen((data) {
-        _appendLog('Arduino -> ${String.fromCharCodes(data)}');
-      }).onDone(() {
-        if (_autoReconnect && _selectedDevice != null) {
-          _appendLog('Conexão perdida. Tentando reconectar...');
-          _connection = null;
-          _connect();
-        } else {
-          setState(() => _connection = null);
+      _rxSub?.cancel();
+      _rxSub = _connection!.input?.listen((data) {
+        final chunk = utf8.decode(data, allowMalformed: true);
+        _rxBuffer += chunk;
+
+        while (true) {
+          final idx = _rxBuffer.indexOf('\n');
+          if (idx < 0) break;
+          final line = _rxBuffer.substring(0, idx);
+          _rxBuffer = _rxBuffer.substring(idx + 1);
+          _handleTelemetryLine(line);
         }
       });
+
+      _rxSub?.onDone(() {
+        if (!mounted) return;
+        setState(() => _connection = null);
+
+        if (_autoReconnect && _selectedDevice != null) {
+          _appendLog('Conexão perdida. Tentando reconectar...');
+          _connect();
+        } else {
+          _appendLog('Conexão encerrada.');
+        }
+      });
+
+      // <-- Solicita estado completo ao conectar
+      _sendCommand('?');
+
     } catch (e) {
       _appendLog('Falha na conexão: $e');
-      setState(() => _isConnecting = false);
+      if (mounted) setState(() => _isConnecting = false);
     }
   }
 
   Future<void> _disconnect() async {
-    await _connection?.close();
+    _rxSub?.cancel();
+    _rxSub = null;
+
+    try {
+      await _connection?.close();
+    } catch (_) {
+      // ignora
+    }
+
+    if (!mounted) return;
     setState(() => _connection = null);
   }
 
@@ -158,7 +420,8 @@ class _ControlPageState extends State<ControlPage> {
       return;
     }
     try {
-      final bytes = Uint8List.fromList(utf8.encode('$command\n'));
+      // IMPORTANTE: sem '\n' porque o firmware lê 1 char por vez (evita "comando fantasma" '\n')
+      final bytes = Uint8List.fromList(utf8.encode(command));
       _connection!.output.add(bytes);
       await _connection!.output.allSent;
       _appendLog('App -> $command');
@@ -170,82 +433,15 @@ class _ControlPageState extends State<ControlPage> {
   void _appendLog(String text) {
     final now = TimeOfDay.now();
     final stamp = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    if (!mounted) return;
     setState(() {
       _log = '$stamp  $text\n$_log';
     });
   }
 
-  void _changeTopSpin(bool increase) {
-    setState(() {
-      _topSpin = _clamp(_topSpin + (increase ? 2.5 : -2.5), 15, 60);
-    });
-    _sendCommand(increase ? 'A' : 'B');
-  }
-
-  void _changeBackSpin(bool increase) {
-    setState(() {
-      _backSpin = _clamp(_backSpin + (increase ? 2.5 : -2.5), 15, 60);
-    });
-    _sendCommand(increase ? 'Z' : 'D');
-  }
-
-  void _toggleReservoir() {
-    setState(() => _reservoirOn = !_reservoirOn);
-    _sendCommand('E');
-  }
-
-  void _changeReservoirSpeed(bool increase) {
-    setState(() {
-      final delta = 50 * (increase ? -1 : 1);
-      _reservoirPulse = _clampInt(_reservoirPulse + delta, 1000, 1400);
-    });
-    _sendCommand(increase ? 'F' : 'G');
-  }
-
-  void _changeAngle(bool toLeft) {
-    setState(() {
-      _angle = _clampInt(_angle + (toLeft ? 2 : -2), 75, 105);
-    });
-    _sendCommand(toLeft ? 'J' : 'I');
-  }
-
-  void _toggleOscillation() {
-    setState(() => _oscillating = !_oscillating);
-    _sendCommand('K');
-  }
-
-  void _changeOscillationFreq(bool increase) {
-    setState(() {
-      _oscillationFreq = _clamp(_oscillationFreq + (increase ? 0.02 : -0.02), 0.05, 0.8);
-    });
-    _sendCommand(increase ? 'L' : 'M');
-  }
-
-  void _applyPreset(String code, {double? top, double? back, int? angle}) {
-    if (top != null || back != null || angle != null) {
-      setState(() {
-        if (top != null) _topSpin = top;
-        if (back != null) _backSpin = back;
-        if (angle != null) _angle = angle;
-      });
-    }
-    _sendCommand(code);
-  }
-
-  void _emergencyStop() {
-    _sendCommand('H');
-    setState(() {
-      _topSpin = 0;
-      _backSpin = 0;
-      _reservoirPulse = 1200;
-      _reservoirOn = false;
-      _angle = 90;
-      _oscillating = false;
-    });
-  }
-
-  double _clamp(double value, double min, double max) => value.clamp(min, max);
-  int _clampInt(int value, int min, int max) => value.clamp(min, max);
+  // clamp tipado (corrige o retorno num do clamp())
+  double _clamp(double value, double min, double max) => value.clamp(min, max).toDouble();
+  int _clampInt(int value, int min, int max) => value.clamp(min, max).toInt();
 
   @override
   Widget build(BuildContext context) {
@@ -309,11 +505,18 @@ class _ControlPageState extends State<ControlPage> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.18),
+        // withValues() dá erro em muitas versões do Flutter/Dart -> usa withOpacity()
+        color: color.withOpacity(0.18),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: color),
       ),
-      child: Row(children: [Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)), const SizedBox(width: 8), Text(text)]),
+      child: Row(
+        children: [
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 8),
+          Text(text),
+        ],
+      ),
     );
   }
 
@@ -361,20 +564,32 @@ class _ControlPageState extends State<ControlPage> {
                     onChanged: (device) => setState(() => _selectedDevice = device),
                   ),
                 ),
-                FilledButton.icon(
+                ElevatedButton.icon(
                   onPressed: _refreshBonded,
                   icon: const Icon(Icons.refresh),
                   label: const Text('Atualizar pareados'),
                 ),
-                FilledButton.icon(
-                  onPressed: _adapterState == BluetoothState.STATE_OFF ? _bluetooth.requestEnable : _bluetooth.requestDisable,
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF24344d)),
+
+                // Usa o padrão do tema (escuro + texto branco)
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    if (_adapterState == BluetoothState.STATE_OFF) {
+                      await _bluetooth.requestEnable();
+                    } else {
+                      await _bluetooth.requestDisable();
+                    }
+                  },
                   icon: Icon(_adapterState == BluetoothState.STATE_OFF ? Icons.toggle_on : Icons.toggle_off),
                   label: Text(_adapterState == BluetoothState.STATE_OFF ? 'Ligar BT' : 'Desligar BT'),
                 ),
-                FilledButton.icon(
+
+                // Override só onde precisa (verde/ vermelho)
+                ElevatedButton.icon(
                   onPressed: _isConnected ? _disconnect : _connect,
-                  style: FilledButton.styleFrom(backgroundColor: _isConnected ? Colors.redAccent : const Color(0xFF17c3b2)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _isConnected ? Colors.redAccent : const Color(0xFF17c3b2),
+                    foregroundColor: _isConnected ? Colors.white : Colors.black, // verde -> preto (legível)
+                  ),
                   icon: Icon(_isConnected ? Icons.link_off : Icons.link),
                   label: Text(_isConnected ? 'Desconectar' : (_isConnecting ? 'Conectando...' : 'Conectar')),
                 ),
@@ -419,18 +634,33 @@ class _ControlPageState extends State<ControlPage> {
                 _circleButton(Icons.keyboard_arrow_up, () => onChange(true)),
                 Expanded(
                   child: Center(
-                    child: Text(value.toStringAsFixed(1), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+                    // FIX: passo 0.25 precisa de 2 casas decimais para não arredondar errado
+                    child: Text(value.toStringAsFixed(2), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
                   ),
                 ),
                 _circleButton(Icons.keyboard_arrow_down, () => onChange(false)),
               ],
             ),
             const SizedBox(height: 6),
-            Text('Faixa 15-60 / passo 2.5', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+            Text(
+              // Opcional: deixa a faixa/passo mais “certinho” visualmente
+              'Faixa ${_spinMin.toStringAsFixed(2)}-${_spinMax.toStringAsFixed(2)} / passo ${_spinStep.toStringAsFixed(2)}',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+            ),
           ],
         ),
       ),
     );
+  }
+
+  int get _reservoirPercent {
+    if (!_reservoirOn) return 0;
+    final range = (_reservoirPulseMax - _reservoirPulseMin).toDouble(); // 400
+    final t = (_reservoirPulseMax - _reservoirPulse) / range; // 0->1
+    final pct = (t * 100).round();
+    // passo 10, mínimo 10% se ligado
+    final snapped = ((pct + 5) / 10).floor() * 10;
+    return snapped.clamp(10, 100);
   }
 
   Widget _reservoirCard() {
@@ -458,8 +688,8 @@ class _ControlPageState extends State<ControlPage> {
                 Expanded(
                   child: Column(
                     children: [
-                      Text('Pulso', style: Theme.of(context).textTheme.bodyMedium),
-                      Text('$_reservoirPulse µs', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+                      Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium),
+                      Text('${_reservoirPercent} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
                     ],
                   ),
                 ),
@@ -467,11 +697,19 @@ class _ControlPageState extends State<ControlPage> {
               ],
             ),
             const SizedBox(height: 6),
-            Text('1000 = rápido, 1400 = lento', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+            Text('Faixa 0 - 100 / passo 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
           ],
         ),
       ),
     );
+  }
+
+  int get _oscillationPercent {
+    if (!_oscillating) return 0;
+    final t = (_oscillationFreq - _oscMin) / (_oscMax - _oscMin); // 0..1
+    final pct = (10 + t * 90).round();
+    final snapped = ((pct + 5) / 10).floor() * 10;
+    return snapped.clamp(10, 100);
   }
 
   Widget _angleOscillationCard() {
@@ -516,8 +754,8 @@ class _ControlPageState extends State<ControlPage> {
                 Expanded(
                   child: Column(
                     children: [
-                      Text('${_oscillationFreq.toStringAsFixed(2)} Hz', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                      Text('0.05 - 0.80 Hz', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+                      Text('${_oscillationPercent} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+                      Text('Faixa 0 - 100 / passo 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
                     ],
                   ),
                 ),
@@ -533,9 +771,10 @@ class _ControlPageState extends State<ControlPage> {
   Widget _presetButton(String label, String code, {double? top, double? back, int? angle}) {
     return SizedBox(
       width: 64,
-      child: FilledButton(
+      child: ElevatedButton(
         onPressed: () => _applyPreset(code, top: top, back: back, angle: angle),
-        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF24344d), padding: const EdgeInsets.symmetric(vertical: 12)),
+        // mantém só o padding compacto; cores vêm do tema (padronizado)
+        style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
         child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
       ),
     );
@@ -554,15 +793,15 @@ class _ControlPageState extends State<ControlPage> {
               spacing: 10,
               runSpacing: 10,
               children: [
-                _presetButton('P1', 'T', top: 50, back: 50, angle: 105),
-                _presetButton('P2', 'V', top: 45, back: 45, angle: 90),
-                _presetButton('P3', 'X', top: 50, back: 50, angle: 75),
-                _presetButton('P4', '4', top: 80, back: 80, angle: 105),
-                _presetButton('P5', 'Y', top: 75, back: 75, angle: 90),
-                _presetButton('P6', '6', top: 80, back: 80, angle: 75),
-                _presetButton('P7', '7', top: 120, back: 120, angle: 105),
-                _presetButton('P8', '8', top: 115, back: 115, angle: 90),
-                _presetButton('P9', '9', top: 120, back: 120, angle: 75),
+                _presetButton('P1', 'T', top: 8.0, back: 8.0, angle: 105),  // ~PWM 50
+                _presetButton('P2', 'V', top: 7.0, back: 7.0, angle: 90),   // ~PWM 45
+                _presetButton('P3', 'X', top: 8.0, back: 8.0, angle: 75),   // ~PWM 50
+                _presetButton('P4', '4', top: 10.0, back: 10.0, angle: 105), // clamp no firmware (antes 80)
+                _presetButton('P5', 'Y', top: 10.0, back: 10.0, angle: 90),  // clamp no firmware (antes 75)
+                _presetButton('P6', '6', top: 10.0, back: 10.0, angle: 75),  // clamp no firmware (antes 80)
+                _presetButton('P7', '7', top: 10.0, back: 10.0, angle: 105), // clamp no firmware (antes 120)
+                _presetButton('P8', '8', top: 10.0, back: 10.0, angle: 90),  // clamp no firmware (antes 115)
+                _presetButton('P9', '9', top: 10.0, back: 10.0, angle: 75),  // clamp no firmware (antes 120)
               ],
             ),
           ],
@@ -587,9 +826,13 @@ class _ControlPageState extends State<ControlPage> {
                 ],
               ),
             ),
-            FilledButton(
+            ElevatedButton(
               onPressed: _emergencyStop,
-              style: FilledButton.styleFrom(backgroundColor: Colors.redAccent, padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent,
+                foregroundColor: Colors.white, // garante contraste
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+              ),
               child: const Text('STOP', style: TextStyle(fontSize: 16)),
             ),
           ],
@@ -658,5 +901,131 @@ class _ControlPageState extends State<ControlPage> {
         ),
       ),
     );
+  }
+
+  // ====== Handlers ======
+
+  void _changeTopSpin(bool increase) {
+    setState(() {
+      if (increase) {
+        _topSpin = _clamp(_topSpin + _spinStep, _spinMin, _spinMax);
+      } else {
+        _topSpin = _clamp(_topSpin - _spinStep, _spinMin, _spinMax);
+      }
+      _topSpin = _roundToStep(_topSpin, _spinStep);
+      _lastTopSpin = _topSpin;
+      _lastTopSpinChangeAt = DateTime.now();
+    });
+    _sendCommand(increase ? 'A' : 'B');
+    _scheduleSync(); // <-- força sincronização
+  }
+
+  void _changeBackSpin(bool increase) {
+    setState(() {
+      if (increase) {
+        _backSpin = _clamp(_backSpin + _spinStep, _spinMin, _spinMax);
+      } else {
+        _backSpin = _clamp(_backSpin - _spinStep, _spinMin, _spinMax);
+      }
+      _backSpin = _roundToStep(_backSpin, _spinStep);
+      _lastBackSpin = _backSpin;
+      _lastBackSpinChangeAt = DateTime.now();
+    });
+    _sendCommand(increase ? 'Z' : 'D');
+    _scheduleSync(); // <-- força sincronização
+  }
+
+  void _toggleReservoir() {
+    // Firmware: E = liga/desliga reservatório
+    setState(() => _reservoirOn = !_reservoirOn);
+    _sendCommand('E');
+  }
+
+  void _changeReservoirSpeed(bool faster) {
+    // Se estiver desligado no toggle, não faz nada
+    if (!_reservoirOn) return;
+
+    // faster = mais rápido -> pulso menor
+    final delta = faster ? -_reservoirPulseStep : _reservoirPulseStep;
+    setState(() {
+      _reservoirPulse = _clampInt(_reservoirPulse + delta, _reservoirPulseMin, _reservoirPulseMax);
+
+      // Garante mínimo 10% (pulsoMax - 10% da faixa)
+      final minPulseOn = _reservoirPulseMax - (_reservoirPulseMax - _reservoirPulseMin) ~/ 10; // 40us
+      _reservoirPulse = _clampInt(_reservoirPulse, _reservoirPulseMin, minPulseOn);
+
+      _lastReservoirChangeAt = DateTime.now();
+      _lastReservoirTargetPct = _reservoirPercent; // alvo em passo 10
+    });
+    _sendCommand(faster ? 'F' : 'G');
+    _scheduleSync(); // igual aos spins
+  }
+
+  void _changeAngle(bool left) {
+    // Mapeamento conforme firmware:
+    // J = “esquerda” (no seu firmware atual soma step)
+    // I = “direita” (no seu firmware atual subtrai step)
+    setState(() {
+      if (left) {
+        _angle = _clampInt(_angle + _angleStep, _angleMin, _angleMax);
+      } else {
+        _angle = _clampInt(_angle - _angleStep, _angleMin, _angleMax);
+      }
+    });
+
+    _sendCommand(left ? 'J' : 'I');
+  }
+
+  void _toggleOscillation() {
+    setState(() => _oscillating = !_oscillating);
+    _sendCommand('K');
+  }
+
+  void _changeOscillationFreq(bool increase) {
+    if (!_oscillating) return; // botões só funcionam com toggle ligado
+
+    final currentPct = _oscillationPercent;
+    final nextPct = _clampInt(
+      currentPct + (increase ? _oscStepPct : -_oscStepPct),
+      10,
+      100,
+    );
+    final t = (nextPct - 10) / 90.0;
+    final nextFreq = _oscMin + t * (_oscMax - _oscMin);
+
+    setState(() {
+      _oscillationFreq = double.parse(nextFreq.toStringAsFixed(2));
+      _lastOscChangeAt = DateTime.now();
+      _lastOscTargetPct = nextPct;
+    });
+
+    _sendCommand(increase ? 'L' : 'M');
+    _scheduleSync();
+  }
+
+  void _applyPreset(String code, {double? top, double? back, int? angle}) {
+    // Firmware: T/V/X/4/Y/6/7/8/9
+    // UI otimista (telemetria do firmware vai corrigir/clamp)
+    setState(() {
+      if (top != null) _topSpin = _clamp(_roundToStep(top, _spinStep), 0.0, _spinMax);
+      if (back != null) _backSpin = _clamp(_roundToStep(back, _spinStep), 0.0, _spinMax);
+      if (angle != null) _angle = _clampInt(angle, _angleMin, _angleMax);
+    });
+
+    _sendCommand(code);
+  }
+
+  void _emergencyStop() {
+    // Firmware: H = parada de emergência (e deve reenviar telemetria)
+    setState(() {
+      _topSpin = 0.0;
+      _backSpin = 0.0;
+      _reservoirOn = false;
+      _angle = 90;
+      _oscillating = false;
+      // mantém _reservoirPulse como está (telemetria deve corrigir)
+    });
+
+    _sendCommand('H');
   }
 }
