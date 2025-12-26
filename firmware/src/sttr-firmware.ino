@@ -29,23 +29,44 @@ const int SERVO_BASE_TRIM_GRAUS = -10;
 const int SERVO_BASE_MIN_GRAUS = 75;
 const int SERVO_BASE_MAX_GRAUS = 105;
 
+// ====== Escala nova (app): 0.00 -> 10.00 (passo 0.25)
+// Mapeamento interno (PWM do shield): 0 -> 60
+static const float SPIN_LEVEL_MIN = 0.0f;
+static const float SPIN_LEVEL_MAX = 10.0f;
+static const float SPIN_LEVEL_STEP = 0.25f;
+static const float SPIN_LEVEL_EPS = 1e-3f; // para tratar 0 com tolerância
+static const float SPIN_LEVEL_START_ON = 0.25f; // nível mínimo para acionar motor
+
+static const int SPIN_PWM_MIN = 0;
+static const int SPIN_PWM_MAX = 60;
+static const int SPIN_PWM_MIN_ON = 15; // PWM mínimo efetivo (roda começa a girar)
+
 // Variáveis e estados iniciais dos motores
-int velocidadeTopSpin = 0;
-int velocidadeBackSpin = 0;
+int velocidadeTopSpin = 0;   // PWM efetivo (15..60 quando ligado)
+int velocidadeBackSpin = 0;  // PWM efetivo (15..60 quando ligado)
+
+// Estados em "nível" (0.5..10.0)
+float nivelTopSpin = 0.0f;
+float nivelBackSpin = 0.0f;
+
 const int pulsoReservatorioParado = 1500;
 const int pulsoReservatorioMin = 1000; // 100% da velocidade
 const int pulsoReservatorioMax = 1400; // 10% da velocidade
 int pulsoReservatorio = pulsoReservatorioParado;
 bool estadoReservatorio = false;
-int stepVelocidade = 2; // Changed from float to int to avoid float truncation
 int stepAngulacao = 2;
-const int stepServoReservatorio = 25;
+const int stepServoReservatorio = 40; // passo de 10% (faixa 400us)
+
+// Debounce de escrita no servo do reservatório
+int ultimoPulsoReservatorio = pulsoReservatorioParado;
+bool ultimoEstadoReservatorio = false;
 
 void enviarPercentualReservatorio();
 void enviarAnguloBase();
 void enviarVelocidadeTopSpin();
 void enviarVelocidadeBackSpin();
 void enviarFreqOscilacao();
+void enviarEstadoOscilacao(); // <-- ADICIONE isto
 
 void escreverBase(int anguloDesejado);
 
@@ -53,10 +74,10 @@ void escreverBase(int anguloDesejado);
 char comando = 0;
 
 // Controle de oscilação
-float freqOscilacao = 0.2; // Frequência inicial (Hz)
-const float freqMin = 0.05; // Frequência mínima (mais lento)
-const float freqMax = 0.8;  // Frequência máxima (mais rápido)
-const float freqStep = 0.02; // Passo de ajuste
+float freqOscilacao = 0.2; // passa a ser o mínimo ligado (10%)
+const float freqMin = 0.20; // 10%
+const float freqMax = 0.80; // 100%
+const float freqStep = 0.02; // mantém passo
 unsigned long tempoInicioOscilacao = 0;
 float faseOscilacao = 0.0;
 
@@ -81,14 +102,27 @@ void setup() {
   servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
 
   pararMotores();
+
+  // Telemetria inicial para sincronizar o app
+  enviarVelocidadeTopSpin();
+  enviarVelocidadeBackSpin();
+  enviarPercentualReservatorio();
+  enviarAnguloBase();
+  enviarFreqOscilacao();
+  enviarEstadoOscilacao();
 }
 
 void loop() {
-  // Controle simples do servo do reservatório (parado em 1500us)
-  if (estadoReservatorio) {
-    servoReservatorio.writeMicroseconds(pulsoReservatorio);
-  } else {
-    servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
+  // Escreve no servo do reservatório só quando muda estado ou pulso
+  if (estadoReservatorio != ultimoEstadoReservatorio ||
+      pulsoReservatorio != ultimoPulsoReservatorio) {
+    if (estadoReservatorio) {
+      servoReservatorio.writeMicroseconds(pulsoReservatorio);
+    } else {
+      servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
+    }
+    ultimoEstadoReservatorio = estadoReservatorio;
+    ultimoPulsoReservatorio = pulsoReservatorio;
   }
 
  
@@ -97,42 +131,104 @@ void loop() {
     comando = BTSerial.read();
 
     switch (comando) {
-      // Controles dos motores de lançamento
-      
-      case 'A': // Aumentar velocidade do motor topspin
-        velocidadeTopSpin = ajustarVelocidade(velocidadeTopSpin + stepVelocidade);
-        motorTopSpin->setSpeed(velocidadeTopSpin);
-        motorTopSpin->run(BACKWARD);
-        Serial.print("Velocidade topspin: ");
-        Serial.println(velocidadeTopSpin);
+      case 'A': { // TopSpin +0.25
+        nivelTopSpin = min(SPIN_LEVEL_MAX, nivelTopSpin + SPIN_LEVEL_STEP);
+        nivelTopSpin = roundToStep(nivelTopSpin, SPIN_LEVEL_STEP);
+
+        velocidadeTopSpin = nivelParaPwm(nivelTopSpin);
+        if (velocidadeTopSpin <= 0) {
+          motorTopSpin->setSpeed(0);
+          motorTopSpin->run(RELEASE);
+        } else {
+          motorTopSpin->setSpeed(velocidadeTopSpin);
+          motorTopSpin->run(BACKWARD);
+        }
+
         enviarVelocidadeTopSpin();
         break;
-        
-      case 'B': // Diminuir velocidade do motor topspin
-        velocidadeTopSpin = ajustarVelocidade(velocidadeTopSpin - stepVelocidade);
-        motorTopSpin->setSpeed(velocidadeTopSpin);
-        motorTopSpin->run(BACKWARD);
-        Serial.print("Velocidade topspin: ");
-        Serial.println(velocidadeTopSpin);
+      }
+
+      case 'B': { // TopSpin -0.25
+        nivelTopSpin = max(SPIN_LEVEL_MIN, nivelTopSpin - SPIN_LEVEL_STEP);
+        nivelTopSpin = roundToStep(nivelTopSpin, SPIN_LEVEL_STEP);
+
+        // Se chegou (ou passou) de 0, zera e libera o motor
+        if (nivelTopSpin <= SPIN_LEVEL_EPS) {
+          nivelTopSpin = 0.0f;
+          velocidadeTopSpin = 0;
+          motorTopSpin->setSpeed(0);
+          motorTopSpin->run(RELEASE);
+          enviarVelocidadeTopSpin();
+          break;
+        }
+
+        velocidadeTopSpin = nivelParaPwm(nivelTopSpin);
+        if (velocidadeTopSpin <= 0) {
+          motorTopSpin->setSpeed(0);
+          motorTopSpin->run(RELEASE);
+        } else {
+          motorTopSpin->setSpeed(velocidadeTopSpin);
+          motorTopSpin->run(BACKWARD);
+        }
+
         enviarVelocidadeTopSpin();
         break;
-        
-      case 'Z': // Aumentar velocidade do motor backspin
-        velocidadeBackSpin = ajustarVelocidade(velocidadeBackSpin + stepVelocidade);
-        motorBackSpin->setSpeed(velocidadeBackSpin);
-        motorBackSpin->run(FORWARD);
-        Serial.print("Velocidade backspin: ");
-        Serial.println(velocidadeBackSpin);
+      }
+
+      case 'Z': { // BackSpin +0.25
+        nivelBackSpin = min(SPIN_LEVEL_MAX, nivelBackSpin + SPIN_LEVEL_STEP);
+        nivelBackSpin = roundToStep(nivelBackSpin, SPIN_LEVEL_STEP);
+
+        velocidadeBackSpin = nivelParaPwm(nivelBackSpin);
+        if (velocidadeBackSpin <= 0) {
+          motorBackSpin->setSpeed(0);
+          motorBackSpin->run(RELEASE);
+        } else {
+          motorBackSpin->setSpeed(velocidadeBackSpin);
+          motorBackSpin->run(FORWARD);
+        }
+
         enviarVelocidadeBackSpin();
         break;
-        
-      case 'D': // Diminuir velocidade do motor backspin
-        velocidadeBackSpin = ajustarVelocidade(velocidadeBackSpin - stepVelocidade);
-        motorBackSpin->setSpeed(velocidadeBackSpin);
-        motorBackSpin->run(FORWARD);
-        Serial.print("Velocidade backspin: ");
-        Serial.println(velocidadeBackSpin);
+      }
+
+      case 'D': { // BackSpin -0.25
+        nivelBackSpin = max(SPIN_LEVEL_MIN, nivelBackSpin - SPIN_LEVEL_STEP);
+        nivelBackSpin = roundToStep(nivelBackSpin, SPIN_LEVEL_STEP);
+
+        // Se chegou (ou passou) de 0, zera e libera o motor
+        if (nivelBackSpin <= SPIN_LEVEL_EPS) {
+          nivelBackSpin = 0.0f;
+          velocidadeBackSpin = 0;
+          motorBackSpin->setSpeed(0);
+          motorBackSpin->run(RELEASE);
+          enviarVelocidadeBackSpin();
+          break;
+        }
+
+        velocidadeBackSpin = nivelParaPwm(nivelBackSpin);
+        if (velocidadeBackSpin <= 0) {
+          motorBackSpin->setSpeed(0);
+          motorBackSpin->run(RELEASE);
+        } else {
+          motorBackSpin->setSpeed(velocidadeBackSpin);
+          motorBackSpin->run(FORWARD);
+        }
+
         enviarVelocidadeBackSpin();
+        break;
+      }
+
+      // Botão de emergência
+      case 'H':
+        pararMotores();
+        Serial.println("Parada de emergência ativada.");
+        enviarVelocidadeTopSpin();
+        enviarVelocidadeBackSpin();
+        enviarPercentualReservatorio();
+        enviarAnguloBase();
+        enviarFreqOscilacao();
+        enviarEstadoOscilacao(); // <-- ADICIONE isto
         break;
 
       // Controle do motor do reservatório
@@ -146,9 +242,10 @@ void loop() {
           pulsoReservatorio = pulsoReservatorioParado;
           Serial.println("Reservatório desligado.");
         }
+        enviarPercentualReservatorio();
         break;
         
-      case 'F': { // Aumentar velocidade do reservatório
+      case 'F': { // Aumentar velocidade do reservatório (10% por passo)
         int novoPulso = ajustarPulsoReservatorio(pulsoReservatorio - stepServoReservatorio);
         if (novoPulso == pulsoReservatorio) { // já no máximo
           enviarPercentualReservatorio();
@@ -164,9 +261,9 @@ void loop() {
        break;
       }
         
-      case 'G': { // Diminuir velocidade do reservatório
+      case 'G': { // Diminuir velocidade do reservatório (10% por passo)
         int novoPulso = ajustarPulsoReservatorio(pulsoReservatorio + stepServoReservatorio);
-        if (novoPulso == pulsoReservatorio) { // já no mínimo
+        if (novoPulso == pulsoReservatorio) { // já no mínimo (10%)
           enviarPercentualReservatorio();
           break;
         }
@@ -207,11 +304,6 @@ void loop() {
         }
         break;
 
-      // Botão de emergência
-      case 'H':
-        pararMotores();
-        Serial.println("Parada de emergência ativada.");
-        break;
 
       // Controle da oscilação do servo da base
       case 'K':
@@ -224,6 +316,8 @@ void loop() {
           tempoInicioOscilacao = millis() - (faseOscilacao / (2 * PI * freqOscilacao)) * 1000.0;
         }
         Serial.println(oscilando ? "Oscilação ativada." : "Oscilação desativada.");
+        enviarEstadoOscilacao(); // <-- ADICIONE isto
+        enviarFreqOscilacao();   // <-- opcional, mas ajuda o app a manter tudo alinhado
         break;
         
       case 'L':
@@ -296,10 +390,20 @@ void loop() {
         configurarPosicao(120, 120, 75);
         break;
     
+      case '?':  // Pedido de status completo
+        enviarVelocidadeTopSpin();
+        enviarVelocidadeBackSpin();
+        enviarPercentualReservatorio();
+        enviarAnguloBase();
+        enviarFreqOscilacao();
+        enviarEstadoOscilacao();
+        break;
+
       default:
         break;
     }
   }
+
   if (oscilando) {
     float t = (millis() - tempoInicioOscilacao) / 1000.0; // tempo em segundos
     float amplitude = 15.0; // metade da variação total (30 graus de 75 a 105)
@@ -310,10 +414,40 @@ void loop() {
   }  
 }
 
-// Função para ajustar velocidade topspin e backspin dentro do limite de 0 a 140
+// Arredonda para múltiplos do passo (ex: 0.25)
+static float roundToStep(float v, float step) {
+  if (step <= 0.0f) return v;
+  return roundf(v / step) * step;
+}
+
+// Converte nível (0.00..10.00) para PWM (0..60)
+static int nivelParaPwm(float nivel) {
+  float n = nivel;
+  if (n < SPIN_LEVEL_MIN) n = SPIN_LEVEL_MIN;
+  if (n > SPIN_LEVEL_MAX) n = SPIN_LEVEL_MAX;
+
+  // 0.00 -> PWM 0 (motor solto). A partir de 0.25 -> PWM 15, até 10.00 -> 60
+  if (n <= SPIN_LEVEL_MIN + SPIN_LEVEL_EPS) return 0;
+
+  float t = (n - SPIN_LEVEL_START_ON) / (SPIN_LEVEL_MAX - SPIN_LEVEL_START_ON);
+  t = constrain(t, 0.0f, 1.0f);
+  float pwm = SPIN_PWM_MIN_ON + t * (SPIN_PWM_MAX - SPIN_PWM_MIN_ON);
+  return ajustarVelocidade((int)roundf(pwm));
+}
+
+static float pwmParaNivel(int pwm) {
+  int p = ajustarVelocidade(pwm);
+  if (p <= 0) return 0.0f;
+  float t = (float)(p - SPIN_PWM_MIN_ON) / (float)(SPIN_PWM_MAX - SPIN_PWM_MIN_ON);
+  t = constrain(t, 0.0f, 1.0f);
+  float nivel = SPIN_LEVEL_START_ON + t * (SPIN_LEVEL_MAX - SPIN_LEVEL_START_ON);
+  return roundToStep(nivel, SPIN_LEVEL_STEP);
+}
+
+// Função para ajustar velocidade topspin e backspin dentro do limite de 0 a 60
 int ajustarVelocidade(int velocidade) {
-  if (velocidade > 60) return 60;
-  if (velocidade < 20) return 20;
+  if (velocidade > SPIN_PWM_MAX) return SPIN_PWM_MAX;
+  if (velocidade < SPIN_PWM_MIN) return SPIN_PWM_MIN;
   return velocidade;
 }
 
@@ -337,6 +471,10 @@ void configurarPosicao(int topSpin, int backSpin, int angulo) {
   velocidadeBackSpin = ajustarVelocidade(backSpin);
   anguloAtual = ajustarAngulo(angulo);
 
+  // Mantém os níveis coerentes com o PWM setado por preset
+  nivelTopSpin = pwmParaNivel(velocidadeTopSpin);
+  nivelBackSpin = pwmParaNivel(velocidadeBackSpin);
+
   motorTopSpin->setSpeed(velocidadeTopSpin);
   motorTopSpin->run(BACKWARD);
 
@@ -346,12 +484,23 @@ void configurarPosicao(int topSpin, int backSpin, int angulo) {
   escreverBase(anguloAtual);
 
   Serial.println("Configuração de posição realizada:");
-  Serial.print("TopSpin: ");
-  Serial.println(velocidadeTopSpin);
-  Serial.print("BackSpin: ");
-  Serial.println(velocidadeBackSpin);
+  Serial.print("TopSpin PWM: ");
+  Serial.print(velocidadeTopSpin);
+  Serial.print("  nivel: ");
+  Serial.println(nivelTopSpin, 1);
+
+  Serial.print("BackSpin PWM: ");
+  Serial.print(velocidadeBackSpin);
+  Serial.print("  nivel: ");
+  Serial.println(nivelBackSpin, 1);
+
   Serial.print("Ângulo: ");
   Serial.println(anguloAtual);
+
+  // Telemetria p/ sincronizar o app após presets
+  enviarVelocidadeTopSpin();
+  enviarVelocidadeBackSpin();
+  enviarAnguloBase();
 }
 
 // Função para parar todos os motores
@@ -361,6 +510,9 @@ void pararMotores() {
 
   velocidadeTopSpin = 0;
   velocidadeBackSpin = 0;
+  nivelTopSpin = 0.0f;
+  nivelBackSpin = 0.0f;
+
   pulsoReservatorio = pulsoReservatorioParado;
   estadoReservatorio = false;
   anguloAtual = 90;
@@ -379,18 +531,25 @@ int ajustarPulsoReservatorio(int pulso) {
 
 // Função para converter pulso (1000-1400) em percentual (100%-10%) para exibir no app
 int calcularPercentualReservatorio(int pulso) {
+  if (!estadoReservatorio) return 0; // parado = 0%
+
   pulso = ajustarPulsoReservatorio(pulso);
-  float faixa = (float)(pulsoReservatorioMax - pulsoReservatorioMin);
-  float percentualFloat = 10.0f + ((pulsoReservatorioMax - pulso) * 90.0f) / faixa;
-  int percentual = (int)((percentualFloat / 5.0f) + 0.5f) * 5; // arredonda para múltiplos de 5
+  float faixa = (float)(pulsoReservatorioMax - pulsoReservatorioMin); // 400 us
+  float t = (float)(pulsoReservatorioMax - pulso) / faixa;            // 0 (lento) -> 1 (rápido)
+  float percentualFloat = t * 100.0f;
+
+  // Arredonda para o passo de 10
+  int percentual = (int)(percentualFloat + 0.5f);
+  percentual = (int)((percentual + 5) / 10) * 10;
+
   if (percentual > 100) percentual = 100;
-  if (percentual < 10) percentual = 10;
+  if (percentual < 10)  percentual = 10; // ligado, mas no mínimo
   return percentual;
 }
 
 void enviarPercentualReservatorio() {
   if (!estadoReservatorio) {
-    BTSerial.println("*P0%*");
+    BTSerial.println("*P0%*"); // desligado
     return;
   }
   int percentual = calcularPercentualReservatorio(pulsoReservatorio);
@@ -405,34 +564,50 @@ void enviarAnguloBase() {
   BTSerial.println("*");
 }
 
-// Função para converter frequência (freqMin-freqMax) em percentual (10%-100%) para exibir no app
+// Função para converter frequência (0.20-0.80) em percentual (10%-100%) para exibir no app
 int calcularPercentualOscilacao(float freq) {
+  if (!oscilando) return 0; // desligado = 0%
   float f = freq;
   if (f > freqMax) f = freqMax;
   if (f < freqMin) f = freqMin;
-  float faixa = freqMax - freqMin;
-  float percentualFloat = 10.0 + ((f - freqMin) * 90.0 / faixa);
-  int percentual = (int)percentualFloat;
+  const float faixa = freqMax - freqMin; // 0.60
+  float percentualFloat = 10.0f + ((f - freqMin) * 90.0f / faixa); // 10..100
+  int percentual = (int)(percentualFloat + 0.5f);
+  // Arredonda para passo 10
+  percentual = ((percentual + 5) / 10) * 10;
   if (percentual > 100) percentual = 100;
-  if (percentual < 10) percentual = 10;
+  if (percentual < 10)  percentual = 10;
   return percentual;
 }
 
 void enviarVelocidadeTopSpin() {
+  // Agora enviamos "nível" (0.00 off; 0.25..10.00 ligado)
   BTSerial.print("*N");
-  BTSerial.print(velocidadeTopSpin);
+  BTSerial.print(nivelTopSpin, 2);
   BTSerial.println("*");
 }
 
 void enviarVelocidadeBackSpin() {
+  // Agora enviamos "nível" (0.00 off; 0.25..10.00 ligado)
   BTSerial.print("*O");
-  BTSerial.print(velocidadeBackSpin);
+  BTSerial.print(nivelBackSpin, 2);
   BTSerial.println("*");
 }
 
 void enviarFreqOscilacao() {
+  if (!oscilando) {
+    BTSerial.println("*R0%*");
+    return;
+  }
   int percentual = calcularPercentualOscilacao(freqOscilacao);
   BTSerial.print("*R");
   BTSerial.print(percentual);
   BTSerial.println("%*");
+}
+
+// NOVO: Telemetria do toggle "oscilando"
+void enviarEstadoOscilacao() {
+  BTSerial.print("*S");
+  BTSerial.print(oscilando ? 1 : 0);
+  BTSerial.println("*");
 }
