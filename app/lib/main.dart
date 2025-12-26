@@ -67,7 +67,6 @@ class _ControlPageState extends State<ControlPage> {
   final FlutterBluetoothSerial _bluetooth = FlutterBluetoothSerial.instance;
   BluetoothConnection? _connection;
 
-  // ===== Estado que estava faltando (quebrava build) =====
   BluetoothState _adapterState = BluetoothState.UNKNOWN;
   List<BluetoothDevice> _bondedDevices = <BluetoothDevice>[];
   BluetoothDevice? _selectedDevice;

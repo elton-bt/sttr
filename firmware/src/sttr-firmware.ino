@@ -66,7 +66,7 @@ void enviarAnguloBase();
 void enviarVelocidadeTopSpin();
 void enviarVelocidadeBackSpin();
 void enviarFreqOscilacao();
-void enviarEstadoOscilacao(); // <-- ADICIONE isto
+void enviarEstadoOscilacao();
 
 void escreverBase(int anguloDesejado);
 
@@ -228,7 +228,7 @@ void loop() {
         enviarPercentualReservatorio();
         enviarAnguloBase();
         enviarFreqOscilacao();
-        enviarEstadoOscilacao(); // <-- ADICIONE isto
+        enviarEstadoOscilacao();
         break;
 
       // Controle do motor do reservatório
@@ -309,15 +309,14 @@ void loop() {
       case 'K':
         oscilando = !oscilando;
         if (oscilando) {
-          // Calcula a fase para manter o ângulo atual
           float t = (millis() - tempoInicioOscilacao) / 1000.0;
           float v = constrain((anguloAtual - 90.0f) / 15.0f, -1.0f, 1.0f);
-          faseOscilacao = asin(v); // 15.0 = amplitude
+          faseOscilacao = asin(v);
           tempoInicioOscilacao = millis() - (faseOscilacao / (2 * PI * freqOscilacao)) * 1000.0;
         }
         Serial.println(oscilando ? "Oscilação ativada." : "Oscilação desativada.");
-        enviarEstadoOscilacao(); // <-- ADICIONE isto
-        enviarFreqOscilacao();   // <-- opcional, mas ajuda o app a manter tudo alinhado
+        enviarEstadoOscilacao();
+        enviarFreqOscilacao();
         break;
         
       case 'L':
