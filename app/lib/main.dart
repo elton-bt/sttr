@@ -642,9 +642,11 @@ class _ControlPageState extends State<ControlPage> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              '${_spinMin.toStringAsFixed(2)}-${_spinMax.toStringAsFixed(2)} / ${_spinStep.toStringAsFixed(2)}',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+            Center(
+              child: Text(
+                '${_spinMin.toStringAsFixed(2)}-${_spinMax.toStringAsFixed(2)} / ${_spinStep.toStringAsFixed(2)}',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+              ),
             ),
           ],
         ),
@@ -696,7 +698,9 @@ class _ControlPageState extends State<ControlPage> {
               ],
             ),
             const SizedBox(height: 6),
-            Text('0-100 / 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+            Center(
+              child: Text('0-100 / 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+            ),
           ],
         ),
       ),
