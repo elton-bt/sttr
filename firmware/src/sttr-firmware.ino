@@ -378,41 +378,6 @@ void loop() {
       }
 
       // Configuração de posições específicas para lançamento
-      case 'T': // Configurar para posição P1
-        configurarPosicao(50, 50, 105);
-        break;
-
-      case 'V': // Configurar para posição P2
-        configurarPosicao(45, 45, 90);
-        break;
- 
-      case 'X': // Configurar para posição P3
-        configurarPosicao(50, 50, 75);
-        break;
-
-      case '4': // Configurar para posição P4
-        configurarPosicao(80, 80, 105);
-        break;
-
-      case 'Y': // Configurar para posição P5
-        configurarPosicao(75, 75, 90);
-        break;
-
-      case '6': // Configurar para posição P6
-        configurarPosicao(80, 80, 75);
-        break;
-
-      case '7': // Configurar para posição P7
-        configurarPosicao(120, 120, 105);
-        break;
-
-      case '8': // Configurar para posição P8
-        configurarPosicao(115, 115, 90);
-        break;
-
-      case '9': // Configurar para posição P9
-        configurarPosicao(120, 120, 75);
-        break;
     
       case '?':  // Pedido de status completo
         enviarVelocidadeTopSpin();
@@ -488,44 +453,6 @@ void escreverBase(int anguloDesejado) {
   servoBase.write(comandoServo);
 }
 
-
-// Função para ajustar velocidade e angulo para posições específicas
-void configurarPosicao(int topSpin, int backSpin, int angulo) {
-  velocidadeTopSpin = ajustarVelocidade(topSpin);
-  velocidadeBackSpin = ajustarVelocidade(backSpin);
-  anguloAtual = ajustarAngulo(angulo);
-
-  // Mantém os níveis coerentes com o PWM setado por preset
-  nivelTopSpin = pwmParaNivel(velocidadeTopSpin);
-  nivelBackSpin = pwmParaNivel(velocidadeBackSpin);
-
-  motorTopSpin->setSpeed(velocidadeTopSpin);
-  motorTopSpin->run(BACKWARD);
-
-  motorBackSpin->setSpeed(velocidadeBackSpin);
-  motorBackSpin->run(FORWARD);
-
-  escreverBase(anguloAtual);
-
-  Serial.println("Configuração de posição realizada:");
-  Serial.print("TopSpin PWM: ");
-  Serial.print(velocidadeTopSpin);
-  Serial.print("  nivel: ");
-  Serial.println(nivelTopSpin, 1);
-
-  Serial.print("BackSpin PWM: ");
-  Serial.print(velocidadeBackSpin);
-  Serial.print("  nivel: ");
-  Serial.println(nivelBackSpin, 1);
-
-  Serial.print("Ângulo: ");
-  Serial.println(anguloAtual);
-
-  // Telemetria p/ sincronizar o app após presets
-  enviarVelocidadeTopSpin();
-  enviarVelocidadeBackSpin();
-  enviarAnguloBase();
-}
 
 // Função para parar todos os motores
 void pararMotores() {

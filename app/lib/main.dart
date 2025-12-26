@@ -483,8 +483,6 @@ class _ControlPageState extends State<ControlPage> {
                 const SizedBox(height: 12),
                 _buildControlsGrid(),
                 const SizedBox(height: 12),
-                _presetCard(),
-                const SizedBox(height: 12),
                 _logCard(),
               ],
             ),
