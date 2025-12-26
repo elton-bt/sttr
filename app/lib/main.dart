@@ -51,7 +51,266 @@ class PingPongBotApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const ControlPage(),
+      home: const AppShell(),
+    );
+  }
+}
+
+class AppShell extends StatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  int _currentIndex = 0;
+
+  final _pages = const [
+    ControlPage(),
+    TrainingsPage(),
+    InfoPage(),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(index: _currentIndex, children: _pages),
+      bottomNavigationBar: NavigationBar(
+        height: 68,
+        selectedIndex: _currentIndex,
+        onDestinationSelected: (index) => setState(() => _currentIndex = index),
+        backgroundColor: const Color(0xFF0b1020),
+        indicatorColor: const Color(0xFF17c3b2).withOpacity(0.12),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.fitness_center_outlined),
+            selectedIcon: Icon(Icons.fitness_center),
+            label: 'Treinos',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.info_outline),
+            selectedIcon: Icon(Icons.info),
+            label: 'Info',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class TrainingsPage extends StatelessWidget {
+  const TrainingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF0b1020), Color(0xFF0f1b2e)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          width: double.infinity,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.fitness_center, color: Color(0xFFff9f1c), size: 30),
+                  const SizedBox(width: 8),
+                  Text('Treinos', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Drills predefinidos', style: Theme.of(context).textTheme.headlineSmall),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Em breve você poderá salvar e executar treinos completos com sequências de bolas, tempos e rotações. ',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: const [
+                          _ComingSoonChip(label: 'Sequência de bolas'),
+                          _ComingSoonChip(label: 'Loops e repetições'),
+                          _ComingSoonChip(label: 'Exportar/Importar'),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Sugestões', style: Theme.of(context).textTheme.headlineSmall),
+                      const SizedBox(height: 8),
+                      Text('Conte qual drill você quer ver primeiro e a gente prioriza!', style: Theme.of(context).textTheme.bodyMedium),
+                      const SizedBox(height: 8),
+                      ElevatedButton.icon(
+                        onPressed: () {},
+                        icon: const Icon(Icons.lightbulb_outline),
+                        label: const Text('Enviar sugestão'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class InfoPage extends StatelessWidget {
+  const InfoPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF0b1020), Color(0xFF0f1b2e)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          width: double.infinity,
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.info, color: Color(0xFF17c3b2), size: 30),
+                  const SizedBox(width: 8),
+                  Text('Info', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Sobre o projeto', style: Theme.of(context).textTheme.headlineSmall),
+                      const SizedBox(height: 8),
+                      Text(
+                        'STTRobot é um robô lançador de bolas de tênis de mesa, com firmware em Arduino e app Flutter. Este app controla rotações, reservatório e ângulos em tempo real.',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: const [
+                          _InfoTile(title: 'Firmware', subtitle: 'Arduino + Bluetooth'),
+                          _InfoTile(title: 'App', subtitle: 'Flutter Android'),
+                          _InfoTile(title: 'Bluetooth', subtitle: 'Série clássica HC-05/06'),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Contribua', style: Theme.of(context).textTheme.headlineSmall),
+                      const SizedBox(height: 8),
+                      Text('Quer ajudar? Abra issues, mande PRs ou compartilhe feedback.', style: Theme.of(context).textTheme.bodyMedium),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: const [
+                          Icon(Icons.groups, color: Color(0xFFff9f1c)),
+                          SizedBox(width: 6),
+                          Text('Comunidade aberta', style: TextStyle(fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComingSoonChip extends StatelessWidget {
+  const _ComingSoonChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(
+      label: Text(label),
+      avatar: const Icon(Icons.watch_later_outlined, size: 18),
+      backgroundColor: const Color(0xFF24344d),
+      labelStyle: const TextStyle(color: Colors.white),
+    );
+  }
+}
+
+class _InfoTile extends StatelessWidget {
+  const _InfoTile({required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 140,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF11182a),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(subtitle, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+        ],
+      ),
     );
   }
 }
@@ -807,48 +1066,6 @@ class _ControlPageState extends State<ControlPage> {
     );
   }
 
-  Widget _presetButton(String label, String code, {double? top, double? back, int? angle}) {
-    return SizedBox(
-      width: 64,
-      child: ElevatedButton(
-        onPressed: () => _applyPreset(code, top: top, back: back, angle: angle),
-        // mantém só o padding compacto; cores vêm do tema (padronizado)
-        style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 12)),
-        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-      ),
-    );
-  }
-
-  Widget _presetCard() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Presets de mesa', style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Colors.tealAccent)),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                _presetButton('P1', 'T', top: 8.0, back: 8.0, angle: 105),  // ~PWM 50
-                _presetButton('P2', 'V', top: 7.0, back: 7.0, angle: 90),   // ~PWM 45
-                _presetButton('P3', 'X', top: 8.0, back: 8.0, angle: 75),   // ~PWM 50
-                _presetButton('P4', '4', top: 10.0, back: 10.0, angle: 105), // clamp no firmware (antes 80)
-                _presetButton('P5', 'Y', top: 10.0, back: 10.0, angle: 90),  // clamp no firmware (antes 75)
-                _presetButton('P6', '6', top: 10.0, back: 10.0, angle: 75),  // clamp no firmware (antes 80)
-                _presetButton('P7', '7', top: 10.0, back: 10.0, angle: 105), // clamp no firmware (antes 120)
-                _presetButton('P8', '8', top: 10.0, back: 10.0, angle: 90),  // clamp no firmware (antes 115)
-                _presetButton('P9', '9', top: 10.0, back: 10.0, angle: 75),  // clamp no firmware (antes 120)
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _emergencyCard() {
     return Card(
       child: Padding(
@@ -1048,18 +1265,6 @@ class _ControlPageState extends State<ControlPage> {
     else cmd = 'x';
     _sendCommand(cmd);
     _scheduleSync();
-  }
-
-  void _applyPreset(String code, {double? top, double? back, int? angle}) {
-    // Firmware: T/V/X/4/Y/6/7/8/9
-    // UI otimista (telemetria do firmware vai corrigir/clamp)
-    setState(() {
-      if (top != null) _topSpin = _clamp(_roundToStep(top, _spinStep), 0.0, _spinMax);
-      if (back != null) _backSpin = _clamp(_roundToStep(back, _spinStep), 0.0, _spinMax);
-      if (angle != null) _angle = _clampInt(angle, _angleLimitMin, _angleLimitMax);
-    });
-
-    _sendCommand(code);
   }
 
   void _emergencyStop() {
