@@ -108,9 +108,13 @@ class _ControlPageState extends State<ControlPage> {
   int? _lastOscTargetPct;
 
   // Ângulo (UI; firmware manda telemetria *Q..*)
-  static const int _angleMin = 75;
-  static const int _angleMax = 105;
+  static const int _angleLimitMin = 60;
+  static const int _angleLimitMax = 120;
   static const int _angleStep = 2;
+
+  // Range atual de oscilação (iniciado com limites padrão)
+  int _oscMinAngle = 75;
+  int _oscMaxAngle = 105;
 
   double _lastTopSpin = 0.0;
   double _lastBackSpin = 0.0;
@@ -337,6 +341,20 @@ class _ControlPageState extends State<ControlPage> {
           } else {
             _oscillationFreq = _oscMin; // padrão ao religar
           }
+        });
+      }
+      return;
+    }
+
+    // Range da oscilação: *W<min>,<max>*
+    final mOscRange = RegExp(r'^\*W([0-9]{1,3}),([0-9]{1,3})\*$').firstMatch(line);
+    if (mOscRange != null) {
+      final minA = int.tryParse(mOscRange.group(1)!);
+      final maxA = int.tryParse(mOscRange.group(2)!);
+      if (minA != null && maxA != null) {
+        setState(() {
+          _oscMinAngle = minA;
+          _oscMaxAngle = maxA;
         });
       }
       return;
@@ -730,7 +748,7 @@ class _ControlPageState extends State<ControlPage> {
                   child: Column(
                     children: [
                       Text('$_angle°', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
-                      Text('75° - 105°', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+                      Text('60° - 120°', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
                     ],
                   ),
                 ),
@@ -756,7 +774,7 @@ class _ControlPageState extends State<ControlPage> {
                 Expanded(
                   child: Column(
                     children: [
-                      Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium), // <-- adicionado
+                      Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium),
                       Text('${_oscillationPercent} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
                       Text('0-100 / 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
                     ],
@@ -764,6 +782,26 @@ class _ControlPageState extends State<ControlPage> {
                 ),
                 _circleButton(Icons.keyboard_arrow_down, () => _changeOscillationFreq(false)),
               ],
+            ),
+            const SizedBox(height: 10),
+            Center(
+              child: Column(
+                children: [
+                  Text('Range', style: Theme.of(context).textTheme.bodyMedium),
+                  Text('${_oscMinAngle}° - ${_oscMaxAngle}°', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _circleButton(Icons.remove, () => _changeOscRange(isMin: true, increase: false), padding: 8, iconSize: 20),
+                      _circleButton(Icons.add, () => _changeOscRange(isMin: true, increase: true), padding: 8, iconSize: 20),
+                      const SizedBox(width: 12),
+                      _circleButton(Icons.remove, () => _changeOscRange(isMin: false, increase: false), padding: 8, iconSize: 20),
+                      _circleButton(Icons.add, () => _changeOscRange(isMin: false, increase: true), padding: 8, iconSize: 20),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -888,7 +926,7 @@ class _ControlPageState extends State<ControlPage> {
     );
   }
 
-  Widget _circleButton(IconData icon, VoidCallback onTap, {bool enabled = true}) {
+  Widget _circleButton(IconData icon, VoidCallback onTap, {bool enabled = true, double padding = 10, double iconSize = 26}) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
       child: Material(
@@ -898,8 +936,8 @@ class _ControlPageState extends State<ControlPage> {
           customBorder: const CircleBorder(),
           onTap: enabled ? onTap : null,
           child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Icon(icon, size: 26, color: Colors.white.withOpacity(enabled ? 1.0 : 0.45)),
+            padding: EdgeInsets.all(padding),
+            child: Icon(icon, size: iconSize, color: Colors.white.withOpacity(enabled ? 1.0 : 0.45)),
           ),
         ),
       ),
@@ -965,12 +1003,12 @@ class _ControlPageState extends State<ControlPage> {
   }
 
   void _changeAngle(bool left) {
-    if (_oscillating) return; // não permite ajuste manual com oscilação ligada
+    if (_oscillating) return;
     setState(() {
       if (left) {
-        _angle = _clampInt(_angle + _angleStep, _angleMin, _angleMax);
+        _angle = _clampInt(_angle + _angleStep, _angleLimitMin, _angleLimitMax);
       } else {
-        _angle = _clampInt(_angle - _angleStep, _angleMin, _angleMax);
+        _angle = _clampInt(_angle - _angleStep, _angleLimitMin, _angleLimitMax);
       }
     });
     _sendCommand(left ? 'J' : 'I');
@@ -1003,13 +1041,24 @@ class _ControlPageState extends State<ControlPage> {
     _scheduleSync();
   }
 
+  void _changeOscRange({required bool isMin, required bool increase}) {
+    // comandos: u (min-), v (min+), w (max+), x (max-)
+    String cmd;
+    if (isMin && !increase) cmd = 'u';
+    else if (isMin && increase) cmd = 'v';
+    else if (!isMin && increase) cmd = 'w';
+    else cmd = 'x';
+    _sendCommand(cmd);
+    _scheduleSync();
+  }
+
   void _applyPreset(String code, {double? top, double? back, int? angle}) {
     // Firmware: T/V/X/4/Y/6/7/8/9
     // UI otimista (telemetria do firmware vai corrigir/clamp)
     setState(() {
       if (top != null) _topSpin = _clamp(_roundToStep(top, _spinStep), 0.0, _spinMax);
       if (back != null) _backSpin = _clamp(_roundToStep(back, _spinStep), 0.0, _spinMax);
-      if (angle != null) _angle = _clampInt(angle, _angleMin, _angleMax);
+      if (angle != null) _angle = _clampInt(angle, _angleLimitMin, _angleLimitMax);
     });
 
     _sendCommand(code);

@@ -26,8 +26,8 @@ bool oscilando = false; // Estado da oscilação
 // Se ficar para a DIREITA, use um valor negativo.
 const int SERVO_BASE_TRIM_GRAUS = -10;
 
-const int SERVO_BASE_MIN_GRAUS = 75;
-const int SERVO_BASE_MAX_GRAUS = 105;
+const int SERVO_BASE_MIN_GRAUS = 60;
+const int SERVO_BASE_MAX_GRAUS = 120;
 
 // ====== Escala nova (app): 0.00 -> 10.00 (passo 0.25)
 // Mapeamento interno (PWM do shield): 0 -> 60
@@ -57,6 +57,12 @@ bool estadoReservatorio = false;
 int stepAngulacao = 2;
 const int stepServoReservatorio = 40; // passo de 10% (faixa 400us)
 
+int oscilMinGraus = 75;   // padrão inicial
+int oscilMaxGraus = 105;  // padrão inicial
+const int oscilRangeMin = 60;
+const int oscilRangeMax = 120;
+const int oscilRangeStep = 2;
+
 // Debounce de escrita no servo do reservatório
 int ultimoPulsoReservatorio = pulsoReservatorioParado;
 bool ultimoEstadoReservatorio = false;
@@ -67,6 +73,7 @@ void enviarVelocidadeTopSpin();
 void enviarVelocidadeBackSpin();
 void enviarFreqOscilacao();
 void enviarEstadoOscilacao();
+void enviarRangeOscilacao();
 
 void escreverBase(int anguloDesejado);
 
@@ -317,6 +324,7 @@ void loop() {
         Serial.println(oscilando ? "Oscilação ativada." : "Oscilação desativada.");
         enviarEstadoOscilacao();
         enviarFreqOscilacao();
+        enviarRangeOscilacao();
         break;
         
       case 'L':
@@ -342,17 +350,34 @@ void loop() {
         Serial.println(freqOscilacao, 2);
         enviarFreqOscilacao();
         break;
-/*
- Mapa de posições específicas para lançamento
 
-            MESA
-            
-          P1| P4 P7
- Robo     P2| P5 P8
-          P3| P6 P9
-          
- */
+      // Ajuste de range da oscilação (passo 2°)
+      case 'u': { // diminui mínimo (mais para a esquerda)
+        int novoMin = max(oscilRangeMin, oscilMinGraus - oscilRangeStep);
+        if (novoMin <= oscilMaxGraus - 4) oscilMinGraus = novoMin;
+        enviarRangeOscilacao();
+        break;
+      }
+      case 'v': { // aumenta mínimo (encurta pela esquerda)
+        int novoMin = min(oscilMaxGraus - 4, oscilMinGraus + oscilRangeStep);
+        oscilMinGraus = novoMin;
+        enviarRangeOscilacao();
+        break;
+      }
+      case 'w': { // aumenta máximo (mais para a direita)
+        int novoMax = min(oscilRangeMax, oscilMaxGraus + oscilRangeStep);
+        if (novoMax >= oscilMinGraus + 4) oscilMaxGraus = novoMax;
+        enviarRangeOscilacao();
+        break;
+      }
+      case 'x': { // diminui máximo (encurta pela direita)
+        int novoMax = max(oscilMinGraus + 4, oscilMaxGraus - oscilRangeStep);
+        oscilMaxGraus = novoMax;
+        enviarRangeOscilacao();
+        break;
+      }
 
+      // Configuração de posições específicas para lançamento
       case 'T': // Configurar para posição P1
         configurarPosicao(50, 50, 105);
         break;
@@ -396,6 +421,7 @@ void loop() {
         enviarAnguloBase();
         enviarFreqOscilacao();
         enviarEstadoOscilacao();
+        enviarRangeOscilacao();
         break;
 
       default:
@@ -404,11 +430,10 @@ void loop() {
   }
 
   if (oscilando) {
-    float t = (millis() - tempoInicioOscilacao) / 1000.0; // tempo em segundos
-    float amplitude = 15.0; // metade da variação total (30 graus de 75 a 105)
-    float offset = 90.0;    // ângulo central
-    float alvo = offset + amplitude * sin(2 * PI * freqOscilacao * t);
-    anguloAtual = anguloAtual + 0.20f * (alvo - anguloAtual); // filtro para suavizar
+    float t = (millis() - tempoInicioOscilacao) / 1000.0;
+    float alvo = oscilMinGraus + (oscilMaxGraus - oscilMinGraus) * 0.5f
+               + (oscilMaxGraus - oscilMinGraus) * 0.5f * sin(2 * PI * freqOscilacao * t);
+    anguloAtual = anguloAtual + 0.20f * (alvo - anguloAtual);
     escreverBase((int)anguloAtual);
   }  
 }
@@ -608,5 +633,13 @@ void enviarFreqOscilacao() {
 void enviarEstadoOscilacao() {
   BTSerial.print("*S");
   BTSerial.print(oscilando ? 1 : 0);
+  BTSerial.println("*");
+}
+
+void enviarRangeOscilacao() {
+  BTSerial.print("*W");
+  BTSerial.print(oscilMinGraus);
+  BTSerial.print(",");
+  BTSerial.print(oscilMaxGraus);
   BTSerial.println("*");
 }
