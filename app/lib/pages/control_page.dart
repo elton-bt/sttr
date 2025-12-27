@@ -36,8 +36,8 @@ class _ControlPageState extends State<ControlPage> {
   static const double _spinMax = 10.0;
   static const double _spinStep = 0.25;
 
-  double _topSpin = 0.0;   // FIX: inicia em 0
-  double _backSpin = 0.0;  // FIX: inicia em 0
+  double _topSpin = 0.0; // FIX: inicia em 0
+  double _backSpin = 0.0; // FIX: inicia em 0
   int _reservoirPulse = 1200;
   bool _reservoirOn = false;
   int _angle = 90;
@@ -50,7 +50,7 @@ class _ControlPageState extends State<ControlPage> {
   // Reservatório (ajuste local para UI; firmware manda telemetria *P..%*)
   static const int _reservoirPulseMin = 1000; // rápido
   static const int _reservoirPulseMax = 1400; // lento
-  static const int _reservoirPulseStep = 40;  // passo = 10% da faixa (400us)
+  static const int _reservoirPulseStep = 40; // passo = 10% da faixa (400us)
 
   // Oscilação (percentual 0-100, passo 10; 10% = 0.20 Hz, 100% = 0.80 Hz)
   static const double _oscMin = 0.20;
@@ -77,7 +77,7 @@ class _ControlPageState extends State<ControlPage> {
   static const _telemetryGrace = Duration(milliseconds: 700); // mantém
 
   DateTime? _lastReservoirChangeAt; // <-- novo
-  int? _lastReservoirTargetPct;     // <-- novo
+  int? _lastReservoirTargetPct; // <-- novo
 
   // Simplificado: só arredonda e limita
   double _sanitizeSpinUpdate(double prev, double incoming) {
@@ -88,7 +88,11 @@ class _ControlPageState extends State<ControlPage> {
   void initState() {
     super.initState();
     _initBluetooth();
-    _unregisterCmdBus = CommandBus.instance.register(sender: _sendCommand, isConnected: () => _isConnected);
+    _unregisterCmdBus = CommandBus.instance.register(
+      sender: _sendCommand,
+      isConnected: () => _isConnected,
+    );
+    CommandBus.instance.setStatus(ConnectionStatus.disconnected);
 
     // Mantém UI sincronizada com liga/desliga do adaptador
     _btStateSub = _bluetooth.onStateChanged().listen((state) {
@@ -106,7 +110,10 @@ class _ControlPageState extends State<ControlPage> {
 
   void _scheduleSync() {
     _syncTimer?.cancel();
-    _syncTimer = Timer(const Duration(milliseconds: 120), () => _sendCommand('?'));
+    _syncTimer = Timer(
+      const Duration(milliseconds: 120),
+      () => _sendCommand('?'),
+    );
   }
 
   @override
@@ -144,7 +151,9 @@ class _ControlPageState extends State<ControlPage> {
       if (!mounted) return;
       setState(() {
         _bondedDevices = devices;
-        if (devices.where((d) => d.address == _selectedDevice?.address).isEmpty) {
+        if (devices
+            .where((d) => d.address == _selectedDevice?.address)
+            .isEmpty) {
           _selectedDevice = devices.isNotEmpty ? devices.first : null;
         }
       });
@@ -153,7 +162,8 @@ class _ControlPageState extends State<ControlPage> {
     }
   }
 
-  double _roundToStep(double value, double step) => (value / step).round() * step;
+  double _roundToStep(double value, double step) =>
+      (value / step).round() * step;
 
   double _pwmToLevel(int pwm) {
     // compat opcional se algum firmware antigo ainda mandar PWM:
@@ -190,7 +200,8 @@ class _ControlPageState extends State<ControlPage> {
             : _clamp(_roundToStep(v, _spinStep), 0.0, _spinMax);
 
         // Se acabamos de apertar o botão e a telemetria diverge mais de 1 passo, ignora
-        final recentlyChanged = _lastTopSpinChangeAt != null &&
+        final recentlyChanged =
+            _lastTopSpinChangeAt != null &&
             DateTime.now().difference(_lastTopSpinChangeAt!) <= _telemetryGrace;
         final delta = (normalized - _topSpin).abs();
         if (recentlyChanged && delta > _spinStep + 1e-6) {
@@ -214,8 +225,10 @@ class _ControlPageState extends State<ControlPage> {
             ? _pwmToLevel(v.round())
             : _clamp(_roundToStep(v, _spinStep), 0.0, _spinMax);
 
-        final recentlyChanged = _lastBackSpinChangeAt != null &&
-            DateTime.now().difference(_lastBackSpinChangeAt!) <= _telemetryGrace;
+        final recentlyChanged =
+            _lastBackSpinChangeAt != null &&
+            DateTime.now().difference(_lastBackSpinChangeAt!) <=
+                _telemetryGrace;
         final delta = (normalized - _backSpin).abs();
         if (recentlyChanged && delta > _spinStep + 1e-6) {
           return;
@@ -245,8 +258,10 @@ class _ControlPageState extends State<ControlPage> {
         final percent = p.clamp(0, 100);
         final percentRounded = ((percent + 5) / 10).floor() * 10;
 
-        final recentlyChanged = _lastReservoirChangeAt != null &&
-            DateTime.now().difference(_lastReservoirChangeAt!) <= _telemetryGrace;
+        final recentlyChanged =
+            _lastReservoirChangeAt != null &&
+            DateTime.now().difference(_lastReservoirChangeAt!) <=
+                _telemetryGrace;
 
         if (recentlyChanged &&
             _lastReservoirTargetPct != null &&
@@ -259,8 +274,13 @@ class _ControlPageState extends State<ControlPage> {
           if (_reservoirOn) {
             final pctSafe = percentRounded.clamp(10, 100); // mínimo 10% ligado
             final t = pctSafe / 100.0;
-            final pulso = _reservoirPulseMax - t * (_reservoirPulseMax - _reservoirPulseMin);
-            _reservoirPulse = pulso.round().clamp(_reservoirPulseMin, _reservoirPulseMax);
+            final pulso =
+                _reservoirPulseMax -
+                t * (_reservoirPulseMax - _reservoirPulseMin);
+            _reservoirPulse = pulso.round().clamp(
+              _reservoirPulseMin,
+              _reservoirPulseMax,
+            );
           } else {
             _reservoirPulse = 1500; // parado
           }
@@ -277,7 +297,8 @@ class _ControlPageState extends State<ControlPage> {
         final percent = p.clamp(0, 100);
         final percentRounded = ((percent + 5) / 10).floor() * 10;
 
-        final recentlyChanged = _lastOscChangeAt != null &&
+        final recentlyChanged =
+            _lastOscChangeAt != null &&
             DateTime.now().difference(_lastOscChangeAt!) <= _telemetryGrace;
 
         if (recentlyChanged &&
@@ -301,7 +322,9 @@ class _ControlPageState extends State<ControlPage> {
     }
 
     // Range da oscilação: *W<min>,<max>*
-    final mOscRange = RegExp(r'^\*W([0-9]{1,3}),([0-9]{1,3})\*$').firstMatch(line);
+    final mOscRange = RegExp(
+      r'^\*W([0-9]{1,3}),([0-9]{1,3})\*$',
+    ).firstMatch(line);
     if (mOscRange != null) {
       final minA = int.tryParse(mOscRange.group(1)!);
       final maxA = int.tryParse(mOscRange.group(2)!);
@@ -326,15 +349,22 @@ class _ControlPageState extends State<ControlPage> {
     }
 
     setState(() => _isConnecting = true);
+    CommandBus.instance.setStatus(ConnectionStatus.connecting);
     try {
-      final conn = await BluetoothConnection.toAddress(_selectedDevice!.address);
+      final conn = await BluetoothConnection.toAddress(
+        _selectedDevice!.address,
+      );
       if (!mounted) return;
 
       setState(() {
         _connection = conn;
         _isConnecting = false;
-        _appendLog('Conectado a ${_selectedDevice!.name ?? _selectedDevice!.address}');
+        _appendLog(
+          'Conectado a ${_selectedDevice!.name ?? _selectedDevice!.address}',
+        );
       });
+
+      CommandBus.instance.setStatus(ConnectionStatus.connected);
 
       _rxSub?.cancel();
       _rxSub = _connection!.input?.listen((data) {
@@ -354,6 +384,8 @@ class _ControlPageState extends State<ControlPage> {
         if (!mounted) return;
         setState(() => _connection = null);
 
+        CommandBus.instance.setStatus(ConnectionStatus.disconnected);
+
         if (_autoReconnect && _selectedDevice != null) {
           _appendLog('Conexão perdida. Tentando reconectar...');
           _connect();
@@ -364,9 +396,9 @@ class _ControlPageState extends State<ControlPage> {
 
       // <-- Solicita estado completo ao conectar
       _sendCommand('?');
-
     } catch (e) {
       _appendLog('Falha na conexão: $e');
+      CommandBus.instance.setStatus(ConnectionStatus.disconnected);
       if (mounted) setState(() => _isConnecting = false);
     }
   }
@@ -383,6 +415,7 @@ class _ControlPageState extends State<ControlPage> {
 
     if (!mounted) return;
     setState(() => _connection = null);
+    CommandBus.instance.setStatus(ConnectionStatus.disconnected);
   }
 
   Future<void> _sendCommand(String command) async {
@@ -403,13 +436,15 @@ class _ControlPageState extends State<ControlPage> {
 
   void _appendLog(String text) {
     final now = TimeOfDay.now();
-    final stamp = '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    final stamp =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     if (!mounted) return;
     LogStore.prepend('$stamp  $text');
   }
 
   // clamp tipado (corrige o retorno num do clamp())
-  double _clamp(double value, double min, double max) => value.clamp(min, max).toDouble();
+  double _clamp(double value, double min, double max) =>
+      value.clamp(min, max).toDouble();
   int _clampInt(int value, int min, int max) => value.clamp(min, max).toInt();
 
   @override
@@ -447,7 +482,12 @@ class _ControlPageState extends State<ControlPage> {
       children: [
         const AppIcon(size: 34),
         const SizedBox(width: 8),
-        Text('STTRobot', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
+        Text(
+          'STTRobot',
+          style: Theme.of(
+            context,
+          ).textTheme.displaySmall?.copyWith(color: Colors.white),
+        ),
         const Spacer(),
         _statusChip(),
       ],
@@ -477,7 +517,11 @@ class _ControlPageState extends State<ControlPage> {
       ),
       child: Row(
         children: [
-          Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
           const SizedBox(width: 8),
           Text(text),
         ],
@@ -496,7 +540,10 @@ class _ControlPageState extends State<ControlPage> {
               children: [
                 const Icon(Icons.bluetooth, color: Color(0xFF17c3b2)),
                 const SizedBox(width: 8),
-                Text('Conexão Bluetooth', style: Theme.of(context).textTheme.headlineSmall),
+                Text(
+                  'Conexão Bluetooth',
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
                 const Spacer(),
                 Switch(
                   value: _autoReconnect,
@@ -515,18 +562,24 @@ class _ControlPageState extends State<ControlPage> {
                 SizedBox(
                   width: 260,
                   child: DropdownButtonFormField<BluetoothDevice>(
-                    decoration: const InputDecoration(labelText: 'Dispositivo pareado'),
+                    decoration: const InputDecoration(
+                      labelText: 'Dispositivo pareado',
+                    ),
                     dropdownColor: const Color(0xFF0f1624),
                     initialValue: _selectedDevice,
                     items: _bondedDevices
                         .map(
                           (d) => DropdownMenuItem(
                             value: d,
-                            child: Text(d.name ?? d.address, overflow: TextOverflow.ellipsis),
+                            child: Text(
+                              d.name ?? d.address,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         )
                         .toList(),
-                    onChanged: (device) => setState(() => _selectedDevice = device),
+                    onChanged: (device) =>
+                        setState(() => _selectedDevice = device),
                   ),
                 ),
                 ElevatedButton.icon(
@@ -544,19 +597,35 @@ class _ControlPageState extends State<ControlPage> {
                       await _bluetooth.requestDisable();
                     }
                   },
-                  icon: Icon(_adapterState == BluetoothState.STATE_OFF ? Icons.toggle_on : Icons.toggle_off),
-                  label: Text(_adapterState == BluetoothState.STATE_OFF ? 'Ligar BT' : 'Desligar BT'),
+                  icon: Icon(
+                    _adapterState == BluetoothState.STATE_OFF
+                        ? Icons.toggle_on
+                        : Icons.toggle_off,
+                  ),
+                  label: Text(
+                    _adapterState == BluetoothState.STATE_OFF
+                        ? 'Ligar BT'
+                        : 'Desligar BT',
+                  ),
                 ),
 
                 // Override só onde precisa (verde/ vermelho)
                 ElevatedButton.icon(
                   onPressed: _isConnected ? _disconnect : _connect,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: _isConnected ? Colors.redAccent : const Color(0xFF17c3b2),
-                    foregroundColor: _isConnected ? Colors.white : Colors.black, // verde -> preto (legível)
+                    backgroundColor: _isConnected
+                        ? Colors.redAccent
+                        : const Color(0xFF17c3b2),
+                    foregroundColor: _isConnected
+                        ? Colors.white
+                        : Colors.black, // verde -> preto (legível)
                   ),
                   icon: Icon(_isConnected ? Icons.link_off : Icons.link),
-                  label: Text(_isConnected ? 'Desconectar' : (_isConnecting ? 'Conectando...' : 'Conectar')),
+                  label: Text(
+                    _isConnected
+                        ? 'Desconectar'
+                        : (_isConnecting ? 'Conectando...' : 'Conectar'),
+                  ),
                 ),
               ],
             ),
@@ -574,10 +643,30 @@ class _ControlPageState extends State<ControlPage> {
           spacing: 12,
           runSpacing: 12,
           children: [
-            SizedBox(width: isWide ? constraints.maxWidth / 2 - 6 : constraints.maxWidth, child: _controlCard('Topspin', _topSpin, _changeTopSpin)),
-            SizedBox(width: isWide ? constraints.maxWidth / 2 - 6 : constraints.maxWidth, child: _controlCard('Backspin', _backSpin, _changeBackSpin)),
-            SizedBox(width: isWide ? constraints.maxWidth / 2 - 6 : constraints.maxWidth, child: _reservoirCard()),
-            SizedBox(width: isWide ? constraints.maxWidth / 2 - 6 : constraints.maxWidth, child: _angleOscillationCard()),
+            SizedBox(
+              width: isWide
+                  ? constraints.maxWidth / 2 - 6
+                  : constraints.maxWidth,
+              child: _controlCard('Topspin', _topSpin, _changeTopSpin),
+            ),
+            SizedBox(
+              width: isWide
+                  ? constraints.maxWidth / 2 - 6
+                  : constraints.maxWidth,
+              child: _controlCard('Backspin', _backSpin, _changeBackSpin),
+            ),
+            SizedBox(
+              width: isWide
+                  ? constraints.maxWidth / 2 - 6
+                  : constraints.maxWidth,
+              child: _reservoirCard(),
+            ),
+            SizedBox(
+              width: isWide
+                  ? constraints.maxWidth / 2 - 6
+                  : constraints.maxWidth,
+              child: _angleOscillationCard(),
+            ),
             SizedBox(width: constraints.maxWidth, child: _emergencyCard()),
           ],
         );
@@ -585,14 +674,23 @@ class _ControlPageState extends State<ControlPage> {
     );
   }
 
-  Widget _controlCard(String title, double value, void Function(bool) onChange) {
+  Widget _controlCard(
+    String title,
+    double value,
+    void Function(bool) onChange,
+  ) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title.toUpperCase(), style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Colors.redAccent)),
+            Text(
+              title.toUpperCase(),
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(color: Colors.redAccent),
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -600,7 +698,13 @@ class _ControlPageState extends State<ControlPage> {
                 Expanded(
                   child: Center(
                     // FIX: passo 0.25 precisa de 2 casas decimais para não arredondar errado
-                    child: Text(value.toStringAsFixed(2), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+                    child: Text(
+                      value.toStringAsFixed(2),
+                      style: const TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                   ),
                 ),
                 _circleButton(Icons.keyboard_arrow_down, () => onChange(false)),
@@ -610,7 +714,9 @@ class _ControlPageState extends State<ControlPage> {
             Center(
               child: Text(
                 '${_spinMin.toStringAsFixed(2)}-${_spinMax.toStringAsFixed(2)} / ${_spinStep.toStringAsFixed(2)}',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
               ),
             ),
           ],
@@ -638,7 +744,12 @@ class _ControlPageState extends State<ControlPage> {
           children: [
             Row(
               children: [
-                Text('Reservatório', style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: const Color(0xFFff9f1c))),
+                Text(
+                  'Reservatório',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    color: const Color(0xFFff9f1c),
+                  ),
+                ),
                 const Spacer(),
                 Switch(
                   value: _reservoirOn,
@@ -650,21 +761,41 @@ class _ControlPageState extends State<ControlPage> {
             const SizedBox(height: 12),
             Row(
               children: [
-                _circleButton(Icons.keyboard_arrow_up, () => _changeReservoirSpeed(true)),
+                _circleButton(
+                  Icons.keyboard_arrow_up,
+                  () => _changeReservoirSpeed(true),
+                ),
                 Expanded(
                   child: Column(
                     children: [
-                      Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium),
-                      Text('$_reservoirPercent %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+                      Text(
+                        'Velocidade',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      Text(
+                        '$_reservoirPercent %',
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                _circleButton(Icons.keyboard_arrow_down, () => _changeReservoirSpeed(false)),
+                _circleButton(
+                  Icons.keyboard_arrow_down,
+                  () => _changeReservoirSpeed(false),
+                ),
               ],
             ),
             const SizedBox(height: 6),
             Center(
-              child: Text('0-100 / 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+              child: Text(
+                '0-100 / 10',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+              ),
             ),
           ],
         ),
@@ -687,26 +818,55 @@ class _ControlPageState extends State<ControlPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Angulação', style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Colors.blueAccent)),
+            Text(
+              'Angulação',
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(color: Colors.blueAccent),
+            ),
             const SizedBox(height: 12),
             Row(
               children: [
-                _circleButton(Icons.keyboard_arrow_left, () => _changeAngle(true), enabled: !_oscillating),
+                _circleButton(
+                  Icons.keyboard_arrow_left,
+                  () => _changeAngle(true),
+                  enabled: !_oscillating,
+                ),
                 Expanded(
                   child: Column(
                     children: [
-                      Text('$_angle°', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
-                      Text('60° - 120°', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+                      Text(
+                        '$_angle°',
+                        style: const TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '60° - 120°',
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+                      ),
                     ],
                   ),
                 ),
-                _circleButton(Icons.keyboard_arrow_right, () => _changeAngle(false), enabled: !_oscillating),
+                _circleButton(
+                  Icons.keyboard_arrow_right,
+                  () => _changeAngle(false),
+                  enabled: !_oscillating,
+                ),
               ],
             ),
             const Divider(height: 24),
             Row(
               children: [
-                Text('Oscilação', style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Colors.purpleAccent)),
+                Text(
+                  'Oscilação',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    color: Colors.purpleAccent,
+                  ),
+                ),
                 const Spacer(),
                 Switch(
                   value: _oscillating,
@@ -718,17 +878,37 @@ class _ControlPageState extends State<ControlPage> {
             const SizedBox(height: 8),
             Row(
               children: [
-                _circleButton(Icons.keyboard_arrow_up, () => _changeOscillationFreq(true)),
+                _circleButton(
+                  Icons.keyboard_arrow_up,
+                  () => _changeOscillationFreq(true),
+                ),
                 Expanded(
                   child: Column(
                     children: [
-                      Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium),
-                      Text('$_oscillationPercent %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                      Text('0-100 / 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
+                      Text(
+                        'Velocidade',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      Text(
+                        '$_oscillationPercent %',
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '0-100 / 10',
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodyMedium?.copyWith(color: Colors.white70),
+                      ),
                     ],
                   ),
                 ),
-                _circleButton(Icons.keyboard_arrow_down, () => _changeOscillationFreq(false)),
+                _circleButton(
+                  Icons.keyboard_arrow_down,
+                  () => _changeOscillationFreq(false),
+                ),
               ],
             ),
             const SizedBox(height: 10),
@@ -736,16 +916,42 @@ class _ControlPageState extends State<ControlPage> {
               child: Column(
                 children: [
                   Text('Range', style: Theme.of(context).textTheme.bodyMedium),
-                  Text('$_oscMinAngle° - $_oscMaxAngle°', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  Text(
+                    '$_oscMinAngle° - $_oscMaxAngle°',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      _circleButton(Icons.remove, () => _changeOscRange(isMin: true, increase: false), padding: 8, iconSize: 20),
-                      _circleButton(Icons.add, () => _changeOscRange(isMin: true, increase: true), padding: 8, iconSize: 20),
+                      _circleButton(
+                        Icons.remove,
+                        () => _changeOscRange(isMin: true, increase: false),
+                        padding: 8,
+                        iconSize: 20,
+                      ),
+                      _circleButton(
+                        Icons.add,
+                        () => _changeOscRange(isMin: true, increase: true),
+                        padding: 8,
+                        iconSize: 20,
+                      ),
                       const SizedBox(width: 12),
-                      _circleButton(Icons.remove, () => _changeOscRange(isMin: false, increase: false), padding: 8, iconSize: 20),
-                      _circleButton(Icons.add, () => _changeOscRange(isMin: false, increase: true), padding: 8, iconSize: 20),
+                      _circleButton(
+                        Icons.remove,
+                        () => _changeOscRange(isMin: false, increase: false),
+                        padding: 8,
+                        iconSize: 20,
+                      ),
+                      _circleButton(
+                        Icons.add,
+                        () => _changeOscRange(isMin: false, increase: true),
+                        padding: 8,
+                        iconSize: 20,
+                      ),
                     ],
                   ),
                 ],
@@ -767,9 +973,17 @@ class _ControlPageState extends State<ControlPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Emergência', style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Colors.redAccent)),
+                  Text(
+                    'Emergência',
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      color: Colors.redAccent,
+                    ),
+                  ),
                   const SizedBox(height: 6),
-                  Text('Corta motores, para reservatório e zera oscilações.', style: Theme.of(context).textTheme.bodyMedium),
+                  Text(
+                    'Corta motores, para reservatório e zera oscilações.',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
                 ],
               ),
             ),
@@ -778,7 +992,10 @@ class _ControlPageState extends State<ControlPage> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.redAccent,
                 foregroundColor: Colors.white, // garante contraste
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 16,
+                ),
               ),
               child: const Text('STOP', style: TextStyle(fontSize: 16)),
             ),
@@ -788,7 +1005,13 @@ class _ControlPageState extends State<ControlPage> {
     );
   }
 
-  Widget _circleButton(IconData icon, VoidCallback onTap, {bool enabled = true, double padding = 10, double iconSize = 26}) {
+  Widget _circleButton(
+    IconData icon,
+    VoidCallback onTap, {
+    bool enabled = true,
+    double padding = 10,
+    double iconSize = 26,
+  }) {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 4),
       child: Material(
@@ -799,7 +1022,11 @@ class _ControlPageState extends State<ControlPage> {
           onTap: enabled ? onTap : null,
           child: Padding(
             padding: EdgeInsets.all(padding),
-            child: Icon(icon, size: iconSize, color: Colors.white.withOpacity(enabled ? 1.0 : 0.45)),
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: Colors.white.withOpacity(enabled ? 1.0 : 0.45),
+            ),
           ),
         ),
       ),
@@ -851,11 +1078,21 @@ class _ControlPageState extends State<ControlPage> {
     // faster = mais rápido -> pulso menor
     final delta = faster ? -_reservoirPulseStep : _reservoirPulseStep;
     setState(() {
-      _reservoirPulse = _clampInt(_reservoirPulse + delta, _reservoirPulseMin, _reservoirPulseMax);
+      _reservoirPulse = _clampInt(
+        _reservoirPulse + delta,
+        _reservoirPulseMin,
+        _reservoirPulseMax,
+      );
 
       // Garante mínimo 10% (pulsoMax - 10% da faixa)
-      final minPulseOn = _reservoirPulseMax - (_reservoirPulseMax - _reservoirPulseMin) ~/ 10; // 40us
-      _reservoirPulse = _clampInt(_reservoirPulse, _reservoirPulseMin, minPulseOn);
+      final minPulseOn =
+          _reservoirPulseMax -
+          (_reservoirPulseMax - _reservoirPulseMin) ~/ 10; // 40us
+      _reservoirPulse = _clampInt(
+        _reservoirPulse,
+        _reservoirPulseMin,
+        minPulseOn,
+      );
 
       _lastReservoirChangeAt = DateTime.now();
       _lastReservoirTargetPct = _reservoirPercent; // alvo em passo 10
@@ -908,9 +1145,12 @@ class _ControlPageState extends State<ControlPage> {
     String cmd;
     if (isMin && !increase) {
       cmd = 'u';
-    } else if (isMin && increase) cmd = 'v';
-    else if (!isMin && increase) cmd = 'w';
-    else cmd = 'x';
+    } else if (isMin && increase)
+      cmd = 'v';
+    else if (!isMin && increase)
+      cmd = 'w';
+    else
+      cmd = 'x';
     _sendCommand(cmd);
     _scheduleSync();
   }

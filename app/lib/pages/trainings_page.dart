@@ -53,9 +53,9 @@ class _TrainingsPageState extends State<TrainingsPage> {
   final Map<String, _DrillConfig> _drills = {
     'Drive': const _DrillConfig(
       topSpin: 2.0,
-      backSpin: 0.5,
-      reservoirPct: 50,
-      oscFreqPct: 30,
+      backSpin: 2.0,
+      reservoirPct: 10,
+      oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
@@ -146,7 +146,10 @@ class _TrainingsPageState extends State<TrainingsPage> {
       cmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
     }
 
-    final sent = await _cmdBus.sendMany(cmds, gap: const Duration(milliseconds: 40));
+    final sent = await _cmdBus.sendMany(
+      cmds,
+      gap: const Duration(milliseconds: 40),
+    );
     return sent;
   }
 
@@ -209,6 +212,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF0f1624),
+      barrierColor: const Color(0xE6000000),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -254,7 +258,18 @@ class _TrainingsPageState extends State<TrainingsPage> {
                   children: [
                     const AppIcon(size: 34),
                     const SizedBox(width: 8),
-                    Text('Treinos', style: theme.textTheme.displaySmall?.copyWith(color: Colors.white)),
+                    Text(
+                      'Treinos',
+                      style: theme.textTheme.displaySmall?.copyWith(
+                        color: Colors.white,
+                      ),
+                    ),
+                    const Spacer(),
+                    ValueListenableBuilder<ConnectionStatus>(
+                      valueListenable: CommandBus.instance.connectionStatus,
+                      builder: (context, status, _) =>
+                          _StatusChip(status: status),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -277,7 +292,10 @@ class _TrainingsPageState extends State<TrainingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Treinos predefinidos', style: theme.textTheme.headlineSmall),
+                        Text(
+                          'Treinos predefinidos',
+                          style: theme.textTheme.headlineSmall,
+                        ),
                         const SizedBox(height: 12),
                         _DrillTile(
                           title: 'Drive',
@@ -293,6 +311,53 @@ class _TrainingsPageState extends State<TrainingsPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.status});
+
+  final ConnectionStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    Color color;
+    String text;
+    switch (status) {
+      case ConnectionStatus.connected:
+        color = const Color(0xFF17c3b2);
+        text = 'Conectado';
+        break;
+      case ConnectionStatus.connecting:
+        color = const Color(0xFFff9f1c);
+        text = 'Conectando...';
+        break;
+      case ConnectionStatus.disconnected:
+        color = Colors.redAccent;
+        text = 'Desconectado';
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.18),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Text(text),
+        ],
       ),
     );
   }
@@ -337,7 +402,10 @@ class _ControlCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Treino ativo: $selectedDrill', style: theme.textTheme.titleMedium?.copyWith(color: Colors.white)),
+            Text(
+              'Treino ativo: $selectedDrill',
+              style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
+            ),
             const SizedBox(height: 12),
             Container(
               width: double.infinity,
@@ -350,16 +418,23 @@ class _ControlCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(running ? 'Em andamento' : 'Pronto', style: theme.textTheme.labelLarge?.copyWith(color: muted)),
+                  Text(
+                    running ? 'Em andamento' : 'Pronto',
+                    style: theme.textTheme.labelLarge?.copyWith(color: muted),
+                  ),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: running ? theme.colorScheme.secondary : highlight,
+                        backgroundColor: running
+                            ? theme.colorScheme.secondary
+                            : highlight,
                         foregroundColor: Colors.white,
                         minimumSize: const Size.fromHeight(52),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(26),
+                        ),
                         elevation: running ? 0 : 3,
                       ),
                       onPressed: () {
@@ -372,7 +447,10 @@ class _ControlCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            Text('Modo de encerramento', style: theme.textTheme.titleMedium?.copyWith(color: Colors.white)),
+            Text(
+              'Modo de encerramento',
+              style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
+            ),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -392,7 +470,12 @@ class _ControlCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 16),
-            Text(useTime ? 'Duração' : 'Quantidade de bolas', style: theme.textTheme.titleSmall?.copyWith(color: Colors.white70)),
+            Text(
+              useTime ? 'Duração' : 'Quantidade de bolas',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: Colors.white70,
+              ),
+            ),
             const SizedBox(height: 8),
             Container(
               width: double.infinity,
@@ -407,18 +490,34 @@ class _ControlCard extends StatelessWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(useTime ? 'Tempo (s)' : 'Repetições', style: theme.textTheme.labelLarge?.copyWith(color: muted)),
+                      Text(
+                        useTime ? 'Tempo (s)' : 'Repetições',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: muted,
+                        ),
+                      ),
                       const SizedBox(height: 6),
                       Text(
                         useTime ? seconds.toStringAsFixed(0) : reps.toString(),
-                        style: theme.textTheme.displaySmall?.copyWith(color: Colors.white, fontWeight: FontWeight.bold),
+                        style: theme.textTheme.displaySmall?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ],
                   ),
                   const Spacer(),
-                  _StepperButton(icon: Icons.remove, onTap: onDecrement, highlight: highlight),
+                  _StepperButton(
+                    icon: Icons.remove,
+                    onTap: onDecrement,
+                    highlight: highlight,
+                  ),
                   const SizedBox(width: 10),
-                  _StepperButton(icon: Icons.add, onTap: onIncrement, highlight: highlight),
+                  _StepperButton(
+                    icon: Icons.add,
+                    onTap: onIncrement,
+                    highlight: highlight,
+                  ),
                 ],
               ),
             ),
@@ -430,7 +529,12 @@ class _ControlCard extends StatelessWidget {
 }
 
 class _ModeChip extends StatelessWidget {
-  const _ModeChip({required this.label, required this.selected, required this.highlight, required this.onTap});
+  const _ModeChip({
+    required this.label,
+    required this.selected,
+    required this.highlight,
+    required this.onTap,
+  });
 
   final String label;
   final bool selected;
@@ -460,9 +564,18 @@ class _ModeChip extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(selected ? Icons.check_circle : Icons.radio_button_unchecked, color: Colors.white, size: 18),
+            Icon(
+              selected ? Icons.check_circle : Icons.radio_button_unchecked,
+              color: Colors.white,
+              size: 18,
+            ),
             const SizedBox(width: 6),
-            Text(label, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Colors.white)),
+            Text(
+              label,
+              style: Theme.of(
+                context,
+              ).textTheme.labelLarge?.copyWith(color: Colors.white),
+            ),
           ],
         ),
       ),
@@ -471,7 +584,11 @@ class _ModeChip extends StatelessWidget {
 }
 
 class _StepperButton extends StatelessWidget {
-  const _StepperButton({required this.icon, required this.onTap, required this.highlight});
+  const _StepperButton({
+    required this.icon,
+    required this.onTap,
+    required this.highlight,
+  });
 
   final IconData icon;
   final VoidCallback onTap;
@@ -481,7 +598,10 @@ class _StepperButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: const Color(0xFF10182a),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: Colors.white12)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: Colors.white12),
+      ),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
@@ -496,7 +616,12 @@ class _StepperButton extends StatelessWidget {
 }
 
 class _DrillTile extends StatelessWidget {
-  const _DrillTile({required this.title, required this.selected, required this.onTap, required this.onLongPress});
+  const _DrillTile({
+    required this.title,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+  });
 
   final String title;
   final bool selected;
@@ -506,7 +631,9 @@ class _DrillTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = selected ? theme.colorScheme.primary.withOpacity(0.14) : Colors.white10;
+    final color = selected
+        ? theme.colorScheme.primary.withOpacity(0.14)
+        : Colors.white10;
 
     return InkWell(
       onTap: onTap,
@@ -518,7 +645,9 @@ class _DrillTile extends StatelessWidget {
         decoration: BoxDecoration(
           color: color,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: selected ? theme.colorScheme.primary : Colors.white12),
+          border: Border.all(
+            color: selected ? theme.colorScheme.primary : Colors.white12,
+          ),
         ),
         child: Row(
           children: [
@@ -535,7 +664,11 @@ class _DrillTile extends StatelessWidget {
 }
 
 class _DrillConfigSheet extends StatefulWidget {
-  const _DrillConfigSheet({required this.name, required this.highlight, required this.initial});
+  const _DrillConfigSheet({
+    required this.name,
+    required this.highlight,
+    required this.initial,
+  });
 
   final String name;
   final Color highlight;
@@ -613,95 +746,110 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
     final theme = Theme.of(context);
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF0d1422),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white30,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Text('Editar ${widget.name}', style: theme.textTheme.titleLarge),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, color: Colors.white70),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _SheetStepperField(
-              label: 'TopSpin',
-              value: _topSpin.toStringAsFixed(2),
-              onIncrement: () => _bumpSpin(true, 0.25),
-              onDecrement: () => _bumpSpin(true, -0.25),
-              highlight: widget.highlight,
-            ),
-            const SizedBox(height: 10),
-            _SheetStepperField(
-              label: 'BackSpin',
-              value: _backSpin.toStringAsFixed(2),
-              onIncrement: () => _bumpSpin(false, 0.25),
-              onDecrement: () => _bumpSpin(false, -0.25),
-              highlight: widget.highlight,
-            ),
-            const SizedBox(height: 10),
-            _SheetStepperField(
-              label: 'Reservatório (%)',
-              value: '$_reservoir',
-              onIncrement: () => _bumpReservoir(10),
-              onDecrement: () => _bumpReservoir(-10),
-              highlight: widget.highlight,
-            ),
-            const SizedBox(height: 10),
-            _SheetStepperField(
-              label: 'Oscilação (%)',
-              value: '$_oscFreqPct',
-              onIncrement: () => _bumpOscFreq(10),
-              onDecrement: () => _bumpOscFreq(-10),
-              highlight: widget.highlight,
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _SheetStepperField(
-                    label: 'Oscilação min (°)',
-                    value: '$_oscMin',
-                    onIncrement: () => _bumpOscMin(2),
-                    onDecrement: () => _bumpOscMin(-2),
-                    highlight: widget.highlight,
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Text(
+                    'Editar ${widget.name}',
+                    style: theme.textTheme.titleLarge,
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _SheetStepperField(
-                    label: 'Oscilação max (°)',
-                    value: '$_oscMax',
-                    onIncrement: () => _bumpOscMax(2),
-                    onDecrement: () => _bumpOscMax(-2),
-                    highlight: widget.highlight,
+                  const Spacer(),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close, color: Colors.white70),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
-                const Spacer(),
-                ElevatedButton(onPressed: _save, child: const Text('Salvar')),
-              ],
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              _SheetStepperField(
+                label: 'TopSpin',
+                value: _topSpin.toStringAsFixed(2),
+                onIncrement: () => _bumpSpin(true, 0.25),
+                onDecrement: () => _bumpSpin(true, -0.25),
+                highlight: widget.highlight,
+              ),
+              const SizedBox(height: 10),
+              _SheetStepperField(
+                label: 'BackSpin',
+                value: _backSpin.toStringAsFixed(2),
+                onIncrement: () => _bumpSpin(false, 0.25),
+                onDecrement: () => _bumpSpin(false, -0.25),
+                highlight: widget.highlight,
+              ),
+              const SizedBox(height: 10),
+              _SheetStepperField(
+                label: 'Reservatório (%)',
+                value: '$_reservoir',
+                onIncrement: () => _bumpReservoir(10),
+                onDecrement: () => _bumpReservoir(-10),
+                highlight: widget.highlight,
+              ),
+              const SizedBox(height: 10),
+              _SheetStepperField(
+                label: 'Oscilação (%)',
+                value: '$_oscFreqPct',
+                onIncrement: () => _bumpOscFreq(10),
+                onDecrement: () => _bumpOscFreq(-10),
+                highlight: widget.highlight,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _SheetStepperField(
+                      label: 'Oscilação min (°)',
+                      value: '$_oscMin',
+                      onIncrement: () => _bumpOscMin(2),
+                      onDecrement: () => _bumpOscMin(-2),
+                      highlight: widget.highlight,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _SheetStepperField(
+                      label: 'Oscilação max (°)',
+                      value: '$_oscMax',
+                      onIncrement: () => _bumpOscMax(2),
+                      onDecrement: () => _bumpOscMax(-2),
+                      highlight: widget.highlight,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancelar'),
+                  ),
+                  const Spacer(),
+                  ElevatedButton(onPressed: _save, child: const Text('Salvar')),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -730,9 +878,9 @@ class _SheetStepperField extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF182235),
+        color: const Color(0xFF161f2f),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: const Color(0xFF161f2f)),
       ),
       child: Row(
         children: [
@@ -740,17 +888,35 @@ class _SheetStepperField extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: theme.textTheme.labelLarge?.copyWith(color: Colors.white70)),
+                Text(
+                  label,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: Colors.white70,
+                  ),
+                ),
                 const SizedBox(height: 6),
-                Text(value, style: theme.textTheme.titleLarge?.copyWith(color: Colors.white)),
+                Text(
+                  value,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    color: Colors.white,
+                  ),
+                ),
               ],
             ),
           ),
           Row(
             children: [
-              _SmallStepperButton(icon: Icons.remove, onTap: onDecrement, highlight: highlight),
+              _SmallStepperButton(
+                icon: Icons.remove,
+                onTap: onDecrement,
+                highlight: highlight,
+              ),
               const SizedBox(width: 8),
-              _SmallStepperButton(icon: Icons.add, onTap: onIncrement, highlight: highlight),
+              _SmallStepperButton(
+                icon: Icons.add,
+                onTap: onIncrement,
+                highlight: highlight,
+              ),
             ],
           ),
         ],
@@ -760,7 +926,11 @@ class _SheetStepperField extends StatelessWidget {
 }
 
 class _SmallStepperButton extends StatelessWidget {
-  const _SmallStepperButton({required this.icon, required this.onTap, required this.highlight});
+  const _SmallStepperButton({
+    required this.icon,
+    required this.onTap,
+    required this.highlight,
+  });
 
   final IconData icon;
   final VoidCallback onTap;
@@ -769,8 +939,11 @@ class _SmallStepperButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF0f1624),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: Colors.white12)),
+      color: const Color(0xFF101a2b),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: Color(0xFF101a2b)),
+      ),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
