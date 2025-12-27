@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
 
+import '../services/command_bus.dart';
 import '../services/log_store.dart';
 import '../widgets/app_icon.dart';
 
@@ -28,6 +29,7 @@ class _ControlPageState extends State<ControlPage> {
 
   StreamSubscription<BluetoothState>? _btStateSub;
   StreamSubscription<Uint8List>? _rxSub;
+  VoidCallback? _unregisterCmdBus;
 
   // Escala do app: 0.00 -> 10.00 com passo 0.25
   static const double _spinMin = 0.0;
@@ -86,6 +88,7 @@ class _ControlPageState extends State<ControlPage> {
   void initState() {
     super.initState();
     _initBluetooth();
+    _unregisterCmdBus = CommandBus.instance.register(sender: _sendCommand, isConnected: () => _isConnected);
 
     // Mantém UI sincronizada com liga/desliga do adaptador
     _btStateSub = _bluetooth.onStateChanged().listen((state) {
@@ -108,6 +111,7 @@ class _ControlPageState extends State<ControlPage> {
 
   @override
   void dispose() {
+    _unregisterCmdBus?.call();
     _syncTimer?.cancel();
     _btStateSub?.cancel();
     _rxSub?.cancel();

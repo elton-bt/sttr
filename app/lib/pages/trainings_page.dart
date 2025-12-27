@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../services/command_bus.dart';
 import '../widgets/app_icon.dart';
 
 class _DrillConfig {
@@ -46,6 +49,7 @@ class TrainingsPage extends StatefulWidget {
 }
 
 class _TrainingsPageState extends State<TrainingsPage> {
+  final _cmdBus = CommandBus.instance;
   final Map<String, _DrillConfig> _drills = {
     'Drive': const _DrillConfig(
       topSpin: 2.0,
@@ -62,6 +66,96 @@ class _TrainingsPageState extends State<TrainingsPage> {
   int reps = 10;
   double seconds = 30;
   bool running = false;
+  Timer? _stopTimer;
+
+  Future<void> _startDrill() async {
+    final drill = _drills[_selectedDrill];
+    if (drill == null) return;
+    if (!_cmdBus.isConnected) {
+      _showToast('Conecte ao robô na Home antes de iniciar.');
+      return;
+    }
+
+    _stopTimer?.cancel();
+
+    final ok = await _applyDrillConfig(drill);
+    if (!ok) {
+      _showToast('Falha ao enviar comandos. Verifique a conexão.');
+      return;
+    }
+
+    if (useTime) {
+      final duration = Duration(seconds: seconds.round());
+      _stopTimer = Timer(duration, () {
+        _stopDrill();
+      });
+    }
+
+    if (!mounted) return;
+    setState(() => running = true);
+  }
+
+  Future<void> _stopDrill() async {
+    _stopTimer?.cancel();
+    _stopTimer = null;
+    await _cmdBus.send('H');
+    if (mounted) {
+      setState(() => running = false);
+    }
+  }
+
+  Future<bool> _applyDrillConfig(_DrillConfig cfg) async {
+    // Garante estado conhecido
+    final stopped = await _cmdBus.send('H');
+    if (!stopped) return false;
+
+    // TopSpin / BackSpin (0.25 por passo)
+    final topSteps = (cfg.topSpin / 0.25).round().clamp(0, 40);
+    final backSteps = (cfg.backSpin / 0.25).round().clamp(0, 40);
+
+    final cmds = <String>[];
+    cmds.addAll(List.filled(topSteps, 'A'));
+    cmds.addAll(List.filled(backSteps, 'Z'));
+
+    // Reservatório: liga (E) e acelera com F (10% por passo) a partir de 10%
+    if (cfg.reservoirPct > 0) {
+      cmds.add('E');
+      final targetSteps = ((cfg.reservoirPct - 10) / 10).round().clamp(0, 9);
+      cmds.addAll(List.filled(targetSteps, 'F'));
+    }
+
+    // Oscilação: liga (K) e ajusta frequência com L (0.02 ≈ 10%/3 por passo)
+    if (cfg.oscFreqPct > 0) {
+      cmds.add('K');
+      final steps = ((cfg.oscFreqPct - 10) / 10 * 3).round().clamp(0, 27);
+      cmds.addAll(List.filled(steps, 'L'));
+    }
+
+    // Range da oscilação (padrão 75..105). u/v min, w/x max, passo 2°
+    final minDelta = cfg.oscMinAngle - 75;
+    if (minDelta < 0) {
+      cmds.addAll(List.filled((-minDelta / 2).round().clamp(0, 30), 'u'));
+    } else if (minDelta > 0) {
+      cmds.addAll(List.filled((minDelta / 2).round().clamp(0, 30), 'v'));
+    }
+
+    final maxDelta = cfg.oscMaxAngle - 105;
+    if (maxDelta > 0) {
+      cmds.addAll(List.filled((maxDelta / 2).round().clamp(0, 30), 'w'));
+    } else if (maxDelta < 0) {
+      cmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
+    }
+
+    final sent = await _cmdBus.sendMany(cmds, gap: const Duration(milliseconds: 40));
+    return sent;
+  }
+
+  void _showToast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+    );
+  }
 
   void _toggleMode(bool value) {
     setState(() {
@@ -89,10 +183,12 @@ class _TrainingsPageState extends State<TrainingsPage> {
     });
   }
 
-  void _toggleRun() {
-    setState(() {
-      running = !running;
-    });
+  Future<void> _toggleRun() async {
+    if (running) {
+      await _stopDrill();
+    } else {
+      await _startDrill();
+    }
   }
 
   void _selectDrill(String name) {
@@ -100,6 +196,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
       setState(() {
         _selectedDrill = name;
         running = false;
+        _stopTimer?.cancel();
       });
     }
   }
@@ -224,7 +321,7 @@ class _ControlCard extends StatelessWidget {
   final ValueChanged<bool> onModeChanged;
   final VoidCallback onIncrement;
   final VoidCallback onDecrement;
-  final VoidCallback onStartPause;
+  final Future<void> Function() onStartPause;
 
   @override
   Widget build(BuildContext context) {
@@ -265,7 +362,9 @@ class _ControlCard extends StatelessWidget {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
                         elevation: running ? 0 : 3,
                       ),
-                      onPressed: onStartPause,
+                      onPressed: () {
+                        onStartPause();
+                      },
                       child: Text(running ? 'Pausar' : 'Iniciar'),
                     ),
                   ),
