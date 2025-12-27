@@ -6,6 +6,22 @@ typedef BoolSupplier = bool Function();
 
 enum ConnectionStatus { disconnected, connecting, connected }
 
+class RepsProgress {
+  const RepsProgress({this.count = 0, this.target = 0, this.done = false});
+
+  final int count;
+  final int target;
+  final bool done;
+
+  RepsProgress copyWith({int? count, int? target, bool? done}) {
+    return RepsProgress(
+      count: count ?? this.count,
+      target: target ?? this.target,
+      done: done ?? this.done,
+    );
+  }
+}
+
 class CommandBus {
   CommandBus._();
 
@@ -16,6 +32,10 @@ class CommandBus {
 
   final ValueNotifier<ConnectionStatus> connectionStatus = ValueNotifier(
     ConnectionStatus.disconnected,
+  );
+
+  final ValueNotifier<RepsProgress> repsProgress = ValueNotifier(
+    const RepsProgress(),
   );
 
   VoidCallback register({
@@ -42,6 +62,36 @@ class CommandBus {
       _isConnected?.call() ?? status == ConnectionStatus.connected;
 
   bool get isConnecting => status == ConnectionStatus.connecting;
+
+  void setRepsTarget(int target) {
+    repsProgress.value = RepsProgress(count: 0, target: target, done: false);
+  }
+
+  void updateRepsCount(int count) {
+    final current = repsProgress.value;
+
+    // Se já finalizou, ignora telemetria atrasada (ou cliques no pushbutton).
+    if (current.done) return;
+
+    final capped = (current.target > 0)
+        ? count.clamp(0, current.target)
+        : count;
+
+    repsProgress.value = RepsProgress(
+      count: capped,
+      target: current.target,
+      done: current.done,
+    );
+  }
+
+  void markRepsDone() {
+    final current = repsProgress.value;
+    repsProgress.value = current.copyWith(done: true);
+  }
+
+  void resetReps() {
+    repsProgress.value = const RepsProgress();
+  }
 
   Future<bool> send(String cmd) async {
     if (_sender == null || !isConnected) return false;

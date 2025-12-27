@@ -50,6 +50,7 @@ class TrainingsPage extends StatefulWidget {
 
 class _TrainingsPageState extends State<TrainingsPage> {
   final _cmdBus = CommandBus.instance;
+  late final ValueNotifier<RepsProgress> _repsNotifier = _cmdBus.repsProgress;
   final Map<String, _DrillConfig> _drills = {
     'Drive': const _DrillConfig(
       topSpin: 2.0,
@@ -67,6 +68,35 @@ class _TrainingsPageState extends State<TrainingsPage> {
   double seconds = 30;
   bool running = false;
   Timer? _stopTimer;
+  RepsProgress _repsProgress = const RepsProgress();
+
+  @override
+  void initState() {
+    super.initState();
+    _repsProgress = _repsNotifier.value;
+    _repsNotifier.addListener(_handleRepsProgress);
+  }
+
+  @override
+  void dispose() {
+    _repsNotifier.removeListener(_handleRepsProgress);
+    _stopTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleRepsProgress() {
+    final progress = _repsNotifier.value;
+    if (!mounted) return;
+    setState(() {
+      _repsProgress = progress;
+    });
+
+    if (!useTime && progress.done && running) {
+      _stopTimer?.cancel();
+      setState(() => running = false);
+      _showToast('Treino finalizado por repetições.');
+    }
+  }
 
   Future<void> _startDrill() async {
     final drill = _drills[_selectedDrill];
@@ -77,6 +107,19 @@ class _TrainingsPageState extends State<TrainingsPage> {
     }
 
     _stopTimer?.cancel();
+
+    if (!useTime) {
+      // Define alvo de repetições no firmware e reseta contagem
+      final okTarget = await _cmdBus.send('R${reps};');
+      if (!okTarget) {
+        _showToast('Falha ao preparar contador de bolas.');
+        return;
+      }
+      _cmdBus.setRepsTarget(reps);
+    } else {
+      await _cmdBus.send('R0;');
+      _cmdBus.resetReps();
+    }
 
     final ok = await _applyDrillConfig(drill);
     if (!ok) {
@@ -164,6 +207,10 @@ class _TrainingsPageState extends State<TrainingsPage> {
     setState(() {
       useTime = value;
     });
+
+    if (useTime) {
+      _cmdBus.resetReps();
+    }
   }
 
   void _increment() {
@@ -275,6 +322,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
                 const SizedBox(height: 16),
                 _ControlCard(
                   selectedDrill: _selectedDrill,
+                  repsProgress: _repsProgress,
                   useTime: useTime,
                   reps: reps,
                   seconds: seconds,
@@ -366,6 +414,7 @@ class _StatusChip extends StatelessWidget {
 class _ControlCard extends StatelessWidget {
   const _ControlCard({
     required this.selectedDrill,
+    required this.repsProgress,
     required this.useTime,
     required this.reps,
     required this.seconds,
@@ -378,6 +427,7 @@ class _ControlCard extends StatelessWidget {
   });
 
   final String selectedDrill;
+  final RepsProgress repsProgress;
   final bool useTime;
   final int reps;
   final double seconds;
@@ -422,6 +472,18 @@ class _ControlCard extends StatelessWidget {
                     running ? 'Em andamento' : 'Pronto',
                     style: theme.textTheme.labelLarge?.copyWith(color: muted),
                   ),
+                  if (!useTime)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8.0),
+                      child: Text(
+                        repsProgress.target > 0
+                            ? 'Bolas: ${repsProgress.count}/${repsProgress.target}'
+                            : 'Bolas: ${repsProgress.count}',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
