@@ -53,12 +53,32 @@ class _TrainingsPageState extends State<TrainingsPage> {
   late final ValueNotifier<RepsProgress> _repsNotifier = _cmdBus.repsProgress;
   final Map<String, _DrillConfig> _drills = {
     'Drive': const _DrillConfig(
-      topSpin: 2.0,
-      backSpin: 2.0,
-      reservoirPct: 10,
+      // Motores FK-130 são bem fortes: níveis moderados evitam "atravessar" a mesa.
+      // Drive: bola mais "reta" (top/back próximos) e sem oscilação por padrão.
+      topSpin: 3.0,
+      backSpin: 3.0,
+      reservoirPct: 20,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 80,
+      oscMaxAngle: 100,
+    ),
+    'Loop': const _DrillConfig(
+      // Loop: mais topspin (top > back) e com oscilação leve para variar o alvo.
+      topSpin: 3.75,
+      backSpin: 2.50,
+      reservoirPct: 30,
+      oscFreqPct: 30,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
+    ),
+    'Push': const _DrillConfig(
+      // Push: mais backspin (back > top) e variação menor de posição.
+      topSpin: 2.0,
+      backSpin: 3.25,
+      reservoirPct: 20,
+      oscFreqPct: 20,
+      oscMinAngle: 78,
+      oscMaxAngle: 102,
     ),
   };
 
@@ -350,6 +370,20 @@ class _TrainingsPageState extends State<TrainingsPage> {
                           selected: _selectedDrill == 'Drive',
                           onTap: () => _selectDrill('Drive'),
                           onLongPress: () => _openDrillEditor('Drive'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Loop',
+                          selected: _selectedDrill == 'Loop',
+                          onTap: () => _selectDrill('Loop'),
+                          onLongPress: () => _openDrillEditor('Loop'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Push',
+                          selected: _selectedDrill == 'Push',
+                          onTap: () => _selectDrill('Push'),
+                          onLongPress: () => _openDrillEditor('Push'),
                         ),
                       ],
                     ),
