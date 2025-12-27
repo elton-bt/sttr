@@ -613,15 +613,6 @@ class _ModeChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? highlight : const Color(0xFF1d2940),
           borderRadius: BorderRadius.circular(20),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: highlight.withOpacity(0.35),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
-                  ),
-                ]
-              : null,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
