@@ -75,7 +75,7 @@ void enviarFreqOscilacao();
 void enviarEstadoOscilacao();
 void enviarRangeOscilacao();
 
-void escreverBase(int anguloDesejado);
+void escreverBase(float anguloDesejado);
 
 // Variável para receber os comandos via serial
 char comando = 0;
@@ -87,6 +87,8 @@ const float freqMax = 0.80; // 100%
 const float freqStep = 0.02; // mantém passo
 unsigned long tempoInicioOscilacao = 0;
 float faseOscilacao = 0.0;
+float anguloFiltro = 90.0f;
+unsigned long ultimoOscUpdateMs = 0;
 
 void setup() {
   // Inicializa a comunicação serial
@@ -320,6 +322,8 @@ void loop() {
           float v = constrain((anguloAtual - 90.0f) / 15.0f, -1.0f, 1.0f);
           faseOscilacao = asin(v);
           tempoInicioOscilacao = millis() - (faseOscilacao / (2 * PI * freqOscilacao)) * 1000.0;
+          anguloFiltro = anguloAtual;
+          ultimoOscUpdateMs = millis();
         }
         Serial.println(oscilando ? "Oscilação ativada." : "Oscilação desativada.");
         enviarEstadoOscilacao();
@@ -395,11 +399,24 @@ void loop() {
   }
 
   if (oscilando) {
-    float t = (millis() - tempoInicioOscilacao) / 1000.0;
+    unsigned long now = millis();
+    float t = (now - tempoInicioOscilacao) / 1000.0f;
     float alvo = oscilMinGraus + (oscilMaxGraus - oscilMinGraus) * 0.5f
                + (oscilMaxGraus - oscilMinGraus) * 0.5f * sin(2 * PI * freqOscilacao * t);
-    anguloAtual = anguloAtual + 0.20f * (alvo - anguloAtual);
-    escreverBase((int)anguloAtual);
+
+    if (now - ultimoOscUpdateMs >= 20) { // ~50 Hz para o servo
+      float dt = (now - ultimoOscUpdateMs) / 1000.0f;
+      ultimoOscUpdateMs = now;
+
+      const float tauBase = 0.40f; // constante de tempo nominal
+      const float tauNearEdge = 0.20f; // acelera perto do extremo para não “segurar”
+      float erro = fabsf(alvo - anguloFiltro);
+      float tau = (erro < 1.0f) ? tauNearEdge : tauBase;
+      float alpha = dt / (tau + dt);
+      anguloFiltro += alpha * (alvo - anguloFiltro);
+      anguloAtual = (int)roundf(anguloFiltro);
+      escreverBase(anguloFiltro);
+    }
   }  
 }
 
@@ -447,10 +464,12 @@ int ajustarAngulo(int angulo) {
   return angulo;
 }
 
-void escreverBase(int anguloDesejado) {
-  int anguloLimitado = ajustarAngulo(anguloDesejado);
-  int comandoServo = constrain(anguloLimitado + SERVO_BASE_TRIM_GRAUS, 0, 180);
-  servoBase.write(comandoServo);
+void escreverBase(float anguloDesejado) {
+  float anguloLimitado = constrain(anguloDesejado, SERVO_BASE_MIN_GRAUS, SERVO_BASE_MAX_GRAUS);
+  int comandoGraus = (int)roundf(anguloLimitado + SERVO_BASE_TRIM_GRAUS);
+  comandoGraus = constrain(comandoGraus, 0, 180);
+  int comandoUs = map(comandoGraus, 0, 180, 500, 2500);
+  servoBase.writeMicroseconds(comandoUs);
 }
 
 

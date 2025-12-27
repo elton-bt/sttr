@@ -1048,7 +1048,7 @@ class _ControlPageState extends State<ControlPage> {
                   child: Column(
                     children: [
                       Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium),
-                      Text('${_reservoirPercent} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+                      Text('$_reservoirPercent %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
                     ],
                   ),
                 ),
@@ -1116,7 +1116,7 @@ class _ControlPageState extends State<ControlPage> {
                   child: Column(
                     children: [
                       Text('Velocidade', style: Theme.of(context).textTheme.bodyMedium),
-                      Text('${_oscillationPercent} %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+                      Text('$_oscillationPercent %', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
                       Text('0-100 / 10', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white70)),
                     ],
                   ),
@@ -1129,7 +1129,7 @@ class _ControlPageState extends State<ControlPage> {
               child: Column(
                 children: [
                   Text('Range', style: Theme.of(context).textTheme.bodyMedium),
-                  Text('${_oscMinAngle}° - ${_oscMaxAngle}°', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  Text('$_oscMinAngle° - $_oscMaxAngle°', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -1299,8 +1299,9 @@ class _ControlPageState extends State<ControlPage> {
   void _changeOscRange({required bool isMin, required bool increase}) {
     // comandos: u (min-), v (min+), w (max+), x (max-)
     String cmd;
-    if (isMin && !increase) cmd = 'u';
-    else if (isMin && increase) cmd = 'v';
+    if (isMin && !increase) {
+      cmd = 'u';
+    } else if (isMin && increase) cmd = 'v';
     else if (!isMin && increase) cmd = 'w';
     else cmd = 'x';
     _sendCommand(cmd);
