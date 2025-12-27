@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../widgets/app_icon.dart';
 import '../widgets/log_panel.dart';
@@ -30,6 +31,14 @@ class InfoPage extends StatelessWidget {
                     const SizedBox(width: 10),
                     Text('Info', style: Theme.of(context).textTheme.displaySmall?.copyWith(color: Colors.white)),
                   ],
+                ),
+                const SizedBox(height: 16),
+                Center(
+                  child: SvgPicture.asset(
+                    'tooling/icons/logo.svg',
+                    height: 180,
+                    semanticsLabel: 'STTRobot logo',
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Card(
