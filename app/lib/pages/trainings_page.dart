@@ -53,9 +53,9 @@ class _TrainingsPageState extends State<TrainingsPage> {
   final Map<String, _DrillConfig> _drills = {
     'Drive': const _DrillConfig(
       topSpin: 2.0,
-      backSpin: 0.5,
-      reservoirPct: 50,
-      oscFreqPct: 30,
+      backSpin: 2.0,
+      reservoirPct: 10,
+      oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
@@ -209,6 +209,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF0f1624),
+      barrierColor: const Color(0xE6000000),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -613,95 +614,101 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
     final theme = Theme.of(context);
 
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+      child: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF0d1422),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(color: Colors.white30, borderRadius: BorderRadius.circular(4)),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Text('Editar ${widget.name}', style: theme.textTheme.titleLarge),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, color: Colors.white70),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _SheetStepperField(
-              label: 'TopSpin',
-              value: _topSpin.toStringAsFixed(2),
-              onIncrement: () => _bumpSpin(true, 0.25),
-              onDecrement: () => _bumpSpin(true, -0.25),
-              highlight: widget.highlight,
-            ),
-            const SizedBox(height: 10),
-            _SheetStepperField(
-              label: 'BackSpin',
-              value: _backSpin.toStringAsFixed(2),
-              onIncrement: () => _bumpSpin(false, 0.25),
-              onDecrement: () => _bumpSpin(false, -0.25),
-              highlight: widget.highlight,
-            ),
-            const SizedBox(height: 10),
-            _SheetStepperField(
-              label: 'Reservatório (%)',
-              value: '$_reservoir',
-              onIncrement: () => _bumpReservoir(10),
-              onDecrement: () => _bumpReservoir(-10),
-              highlight: widget.highlight,
-            ),
-            const SizedBox(height: 10),
-            _SheetStepperField(
-              label: 'Oscilação (%)',
-              value: '$_oscFreqPct',
-              onIncrement: () => _bumpOscFreq(10),
-              onDecrement: () => _bumpOscFreq(-10),
-              highlight: widget.highlight,
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: _SheetStepperField(
-                    label: 'Oscilação min (°)',
-                    value: '$_oscMin',
-                    onIncrement: () => _bumpOscMin(2),
-                    onDecrement: () => _bumpOscMin(-2),
-                    highlight: widget.highlight,
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Text('Editar ${widget.name}', style: theme.textTheme.titleLarge),
+                  const Spacer(),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close, color: Colors.white70),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _SheetStepperField(
-                    label: 'Oscilação max (°)',
-                    value: '$_oscMax',
-                    onIncrement: () => _bumpOscMax(2),
-                    onDecrement: () => _bumpOscMax(-2),
-                    highlight: widget.highlight,
+                ],
+              ),
+              const SizedBox(height: 12),
+              _SheetStepperField(
+                label: 'TopSpin',
+                value: _topSpin.toStringAsFixed(2),
+                onIncrement: () => _bumpSpin(true, 0.25),
+                onDecrement: () => _bumpSpin(true, -0.25),
+                highlight: widget.highlight,
+              ),
+              const SizedBox(height: 10),
+              _SheetStepperField(
+                label: 'BackSpin',
+                value: _backSpin.toStringAsFixed(2),
+                onIncrement: () => _bumpSpin(false, 0.25),
+                onDecrement: () => _bumpSpin(false, -0.25),
+                highlight: widget.highlight,
+              ),
+              const SizedBox(height: 10),
+              _SheetStepperField(
+                label: 'Reservatório (%)',
+                value: '$_reservoir',
+                onIncrement: () => _bumpReservoir(10),
+                onDecrement: () => _bumpReservoir(-10),
+                highlight: widget.highlight,
+              ),
+              const SizedBox(height: 10),
+              _SheetStepperField(
+                label: 'Oscilação (%)',
+                value: '$_oscFreqPct',
+                onIncrement: () => _bumpOscFreq(10),
+                onDecrement: () => _bumpOscFreq(-10),
+                highlight: widget.highlight,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _SheetStepperField(
+                      label: 'Oscilação min (°)',
+                      value: '$_oscMin',
+                      onIncrement: () => _bumpOscMin(2),
+                      onDecrement: () => _bumpOscMin(-2),
+                      highlight: widget.highlight,
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
-                const Spacer(),
-                ElevatedButton(onPressed: _save, child: const Text('Salvar')),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _SheetStepperField(
+                      label: 'Oscilação max (°)',
+                      value: '$_oscMax',
+                      onIncrement: () => _bumpOscMax(2),
+                      onDecrement: () => _bumpOscMax(-2),
+                      highlight: widget.highlight,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+                  const Spacer(),
+                  ElevatedButton(onPressed: _save, child: const Text('Salvar')),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -730,9 +737,9 @@ class _SheetStepperField extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFF182235),
+        color: const Color(0xFF161f2f),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white12),
+        border: Border.all(color: const Color(0xFF161f2f)),
       ),
       child: Row(
         children: [
@@ -769,8 +776,8 @@ class _SmallStepperButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF0f1624),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: Colors.white12)),
+      color: const Color(0xFF101a2b),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Color(0xFF101a2b))),
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(10),
