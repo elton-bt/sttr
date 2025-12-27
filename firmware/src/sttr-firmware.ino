@@ -21,6 +21,19 @@ Servo servoReservatorio;
 int anguloAtual = 90; // Posição inicial: reto para frente
 bool oscilando = false; // Estado da oscilação
 
+// --- Contador de bolas (modo repetição)
+const int PIN_BOLA = 2;                // pushbutton ou breakbeam (receptor) no D2 (INT0)
+const unsigned long BALL_DEBOUNCE_MS = 50; // debouncing para evitar contagem dupla
+volatile unsigned long lastBallHitMs = 0;
+volatile uint16_t ballCount = 0;
+volatile bool ballTargetReached = false;
+volatile uint16_t ballTarget = 0; // 0 = desabilitado
+uint16_t lastSentCount = 0; // telemetria de contagem enviada
+
+// Parser simples para comando R<num>; (chega em bytes separados)
+bool readingRepsTarget = false;
+uint16_t repsAcc = 0;
+
 // Ajuste fino do zero do servo da base.
 // Se ao mandar 90° a base fica ~10° para a ESQUERDA, use +10 aqui.
 // Se ficar para a DIREITA, use um valor negativo.
@@ -74,6 +87,13 @@ void enviarVelocidadeBackSpin();
 void enviarFreqOscilacao();
 void enviarEstadoOscilacao();
 void enviarRangeOscilacao();
+void enviarStatusCompleto();
+
+void enviarContagemBolas();
+void enviarFimRepeticao();
+void resetContagem(bool clearTarget);
+void handleBallPulse();
+void desligarServos();
 
 void escreverBase(float anguloDesejado);
 
@@ -95,6 +115,10 @@ void setup() {
   Serial.begin(9600);
   BTSerial.begin(38400);     // Comunicação com o módulo HC-05
   BTSerial.println("Pronto para receber comandos via bluetooth.");
+
+  // Sensor de bola (pushbutton/breakbeam) com pull-up interno
+  pinMode(PIN_BOLA, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(PIN_BOLA), handleBallPulse, FALLING);
 
   Serial.println("Adafruit Motor Shield v2 - inicializando");
   if (!AFMS.begin()) {
@@ -119,6 +143,9 @@ void setup() {
   enviarAnguloBase();
   enviarFreqOscilacao();
   enviarEstadoOscilacao();
+  enviarRangeOscilacao();
+  enviarContagemBolas();
+
 }
 
 void loop() {
@@ -126,6 +153,9 @@ void loop() {
   if (estadoReservatorio != ultimoEstadoReservatorio ||
       pulsoReservatorio != ultimoPulsoReservatorio) {
     if (estadoReservatorio) {
+      if (!servoReservatorio.attached()) {
+        servoReservatorio.attach(10);
+      }
       servoReservatorio.writeMicroseconds(pulsoReservatorio);
     } else {
       servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
@@ -138,6 +168,43 @@ void loop() {
   // Verifica se há dados recebidos via bluetooth
   if (BTSerial.available() > 0) {
     comando = BTSerial.read();
+
+    // State machine: comando R<num>; pode chegar em vários bytes
+    if (readingRepsTarget) {
+      if (comando >= '0' && comando <= '9') {
+        const uint16_t next = (uint16_t)(repsAcc * 10u + (uint16_t)(comando - '0'));
+        repsAcc = (next > 1000u) ? 1000u : next;
+        return;
+      }
+
+      // Finaliza ao receber ';' ou qualquer delimitador
+      if (comando == ';' || comando == '\n' || comando == '\r' || comando == ' ') {
+        ballTarget = repsAcc;
+        resetContagem(false);
+        lastSentCount = 0;
+        Serial.print("Alvo de repetições: ");
+        Serial.println(ballTarget);
+        enviarContagemBolas();
+        readingRepsTarget = false;
+        repsAcc = 0;
+        return;
+      }
+
+      // Se veio um comando válido sem ';', finaliza e continua processando este byte
+      ballTarget = repsAcc;
+      resetContagem(false);
+      lastSentCount = 0;
+      Serial.print("Alvo de repetições: ");
+      Serial.println(ballTarget);
+      enviarContagemBolas();
+      readingRepsTarget = false;
+      repsAcc = 0;
+      // cai no switch com 'comando' atual
+    } else if (comando == 'R') {
+      readingRepsTarget = true;
+      repsAcc = 0;
+      return;
+    }
 
     switch (comando) {
       case 'A': { // TopSpin +0.25
@@ -231,6 +298,7 @@ void loop() {
       // Botão de emergência
       case 'H':
         pararMotores();
+        desligarServos();
         Serial.println("Parada de emergência ativada.");
         enviarVelocidadeTopSpin();
         enviarVelocidadeBackSpin();
@@ -355,6 +423,8 @@ void loop() {
         enviarFreqOscilacao();
         break;
 
+      // 'R' é tratado acima (state machine)
+
       // Ajuste de range da oscilação (passo 2°)
       case 'u': { // diminui mínimo (mais para a esquerda)
         int novoMin = max(oscilRangeMin, oscilMinGraus - oscilRangeStep);
@@ -396,6 +466,35 @@ void loop() {
       default:
         break;
     }
+  }
+
+  // Telemetria da contagem e verificação de término por repetição
+  uint16_t countSnapshot;
+  uint16_t targetSnapshot;
+  bool reached;
+  noInterrupts();
+  countSnapshot = ballCount;
+  targetSnapshot = ballTarget;
+  reached = ballTargetReached;
+  interrupts();
+
+  if (countSnapshot != lastSentCount) {
+    enviarContagemBolas();
+    lastSentCount = countSnapshot;
+  }
+
+  if (reached && targetSnapshot > 0) {
+    noInterrupts();
+    ballTargetReached = false;
+    interrupts();
+    pararMotores();
+    desligarServos();
+    enviarStatusCompleto();
+    enviarFimRepeticao();
+    // Desabilita o alvo após finalizar; a próxima configuração via 'R<num>;' já zera a contagem.
+    noInterrupts();
+    ballTarget = 0;
+    interrupts();
   }
 
   if (oscilando) {
@@ -465,6 +564,9 @@ int ajustarAngulo(int angulo) {
 }
 
 void escreverBase(float anguloDesejado) {
+  if (!servoBase.attached()) {
+    servoBase.attach(9);
+  }
   float anguloLimitado = constrain(anguloDesejado, SERVO_BASE_MIN_GRAUS, SERVO_BASE_MAX_GRAUS);
   int comandoGraus = (int)roundf(anguloLimitado + SERVO_BASE_TRIM_GRAUS);
   comandoGraus = constrain(comandoGraus, 0, 180);
@@ -588,4 +690,60 @@ void enviarRangeOscilacao() {
   BTSerial.print(",");
   BTSerial.print(oscilMaxGraus);
   BTSerial.println("*");
+}
+
+void enviarStatusCompleto() {
+  enviarVelocidadeTopSpin();
+  enviarVelocidadeBackSpin();
+  enviarPercentualReservatorio();
+  enviarAnguloBase();
+  enviarFreqOscilacao();
+  enviarEstadoOscilacao();
+  enviarRangeOscilacao();
+}
+
+void desligarServos() {
+  if (servoReservatorio.attached()) {
+    servoReservatorio.detach();
+  }
+  if (servoBase.attached()) {
+    servoBase.detach();
+  }
+}
+
+void handleBallPulse() {
+  unsigned long now = millis();
+  if (now - lastBallHitMs < BALL_DEBOUNCE_MS) return;
+  lastBallHitMs = now;
+
+  // Só conta "bola" quando o modo repetições está ativo.
+  // Isso evita que o pushbutton continue somando após o treino finalizar (ballTarget = 0)
+  // e também previne overshoot enquanto o loop ainda processa a finalização.
+  if (ballTarget == 0 || ballTargetReached) return;
+
+  ballCount++;
+  if (ballCount >= ballTarget) {
+    ballTargetReached = true;
+  }
+}
+
+void enviarContagemBolas() {
+  BTSerial.print("*C");
+  BTSerial.print(ballCount);
+  BTSerial.println("*");
+}
+
+void enviarFimRepeticao() {
+  BTSerial.println("*C_DONE*");
+}
+
+void resetContagem(bool clearTarget) {
+  noInterrupts();
+  ballCount = 0;
+  ballTargetReached = false;
+  lastBallHitMs = 0;
+  if (clearTarget) {
+    ballTarget = 0;
+  }
+  interrupts();
 }

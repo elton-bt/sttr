@@ -182,6 +182,21 @@ class _ControlPageState extends State<ControlPage> {
     final line = rawLine.trim();
     if (line.isEmpty) return;
 
+    // Contagem de bolas (modo repetição): *C<num>* e fim *C_DONE*
+    if (line == '*C_DONE*') {
+      CommandBus.instance.markRepsDone();
+      return;
+    }
+
+    final mReps = RegExp(r'^\*C([0-9]+)\*$').firstMatch(line);
+    if (mReps != null) {
+      final v = int.tryParse(mReps.group(1)!);
+      if (v != null) {
+        CommandBus.instance.updateRepsCount(v);
+      }
+      return;
+    }
+
     // Oscilação (estado): *S0* / *S1*
     final mOscState = RegExp(r'^\*S([01])\*$').firstMatch(line);
     if (mOscState != null) {
@@ -385,6 +400,7 @@ class _ControlPageState extends State<ControlPage> {
         setState(() => _connection = null);
 
         CommandBus.instance.setStatus(ConnectionStatus.disconnected);
+        CommandBus.instance.resetReps();
 
         if (_autoReconnect && _selectedDevice != null) {
           _appendLog('Conexão perdida. Tentando reconectar...');
@@ -399,6 +415,7 @@ class _ControlPageState extends State<ControlPage> {
     } catch (e) {
       _appendLog('Falha na conexão: $e');
       CommandBus.instance.setStatus(ConnectionStatus.disconnected);
+      CommandBus.instance.resetReps();
       if (mounted) setState(() => _isConnecting = false);
     }
   }
@@ -416,6 +433,7 @@ class _ControlPageState extends State<ControlPage> {
     if (!mounted) return;
     setState(() => _connection = null);
     CommandBus.instance.setStatus(ConnectionStatus.disconnected);
+    CommandBus.instance.resetReps();
   }
 
   Future<void> _sendCommand(String command) async {
