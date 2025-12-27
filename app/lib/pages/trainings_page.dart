@@ -80,6 +80,17 @@ class _TrainingsPageState extends State<TrainingsPage> {
       oscMinAngle: 78,
       oscMaxAngle: 102,
     ),
+
+    // Combinados (por enquanto é só um placeholder de configuração base;
+    // a lógica específica será implementada depois.)
+    'Drive(F)Drive(B)': const _DrillConfig(
+      topSpin: 3.0,
+      backSpin: 3.0,
+      reservoirPct: 20,
+      oscFreqPct: 0,
+      oscMinAngle: 80,
+      oscMaxAngle: 100,
+    ),
   };
 
   String _selectedDrill = 'Drive';
@@ -147,6 +158,10 @@ class _TrainingsPageState extends State<TrainingsPage> {
       return;
     }
 
+    // Treino combinado: habilita/desabilita no firmware.
+    final isCombined = _selectedDrill == 'Drive(F)Drive(B)';
+    await _cmdBus.send(isCombined ? 'T1;' : 'T0;');
+
     if (useTime) {
       final duration = Duration(seconds: seconds.round());
       _stopTimer = Timer(duration, () {
@@ -161,6 +176,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
   Future<void> _stopDrill() async {
     _stopTimer?.cancel();
     _stopTimer = null;
+    await _cmdBus.send('T0;');
     await _cmdBus.send('H');
     if (mounted) {
       setState(() => running = false);
@@ -361,7 +377,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Treinos predefinidos',
+                          'Treinos predefinidos - Básicos',
                           style: theme.textTheme.headlineSmall,
                         ),
                         const SizedBox(height: 12),
@@ -384,6 +400,30 @@ class _TrainingsPageState extends State<TrainingsPage> {
                           selected: _selectedDrill == 'Push',
                           onTap: () => _selectDrill('Push'),
                           onLongPress: () => _openDrillEditor('Push'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Treinos predefinidos - Combinados',
+                          style: theme.textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 12),
+                        _DrillTile(
+                          title: 'Drive(F)Drive(B)',
+                          selected: _selectedDrill == 'Drive(F)Drive(B)',
+                          onTap: () => _selectDrill('Drive(F)Drive(B)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Drive(F)Drive(B)'),
                         ),
                       ],
                     ),

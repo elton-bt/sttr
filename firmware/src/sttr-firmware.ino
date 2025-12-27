@@ -72,9 +72,20 @@ const int stepServoReservatorio = 40; // passo de 10% (faixa 400us)
 
 int oscilMinGraus = 75;   // padrão inicial
 int oscilMaxGraus = 105;  // padrão inicial
+const int OSC_DEFAULT_MIN_GRAUS = 75;
+const int OSC_DEFAULT_MAX_GRAUS = 105;
 const int oscilRangeMin = 60;
 const int oscilRangeMax = 120;
 const int oscilRangeStep = 2;
+
+// --- Treino combinado: alterna base entre limites do range a cada "bola" detectada
+bool combinedModeEnabled = false;
+bool combinedAtMin = true;
+volatile bool combinedPulsePending = false;
+
+// Parser simples para comando T<num>; (habilita/desabilita treino combinado)
+bool readingCombinedMode = false;
+uint16_t combinedAcc = 0;
 
 // Debounce de escrita no servo do reservatório
 int ultimoPulsoReservatorio = pulsoReservatorioParado;
@@ -168,6 +179,55 @@ void loop() {
   // Verifica se há dados recebidos via bluetooth
   if (BTSerial.available() > 0) {
     comando = BTSerial.read();
+
+    // State machine: comando T<num>; (0/1) pode chegar em vários bytes
+    if (readingCombinedMode) {
+      if (comando >= '0' && comando <= '9') {
+        const uint16_t next = (uint16_t)(combinedAcc * 10u + (uint16_t)(comando - '0'));
+        combinedAcc = (next > 1u) ? 1u : next;
+        return;
+      }
+
+      if (comando == ';' || comando == '\n' || comando == '\r' || comando == ' ') {
+        combinedModeEnabled = combinedAcc > 0;
+        combinedAtMin = true;
+        noInterrupts();
+        combinedPulsePending = false;
+        interrupts();
+
+        if (combinedModeEnabled) {
+          // Ao habilitar, já posiciona no limite mínimo do range.
+          oscilando = false;
+          anguloAtual = ajustarAngulo(oscilMinGraus);
+          escreverBase(anguloAtual);
+          enviarAnguloBase();
+        }
+
+        readingCombinedMode = false;
+        combinedAcc = 0;
+        return;
+      }
+
+      // Se veio algo inesperado, apenas finaliza e segue fluxo normal.
+      combinedModeEnabled = combinedAcc > 0;
+      combinedAtMin = true;
+      noInterrupts();
+      combinedPulsePending = false;
+      interrupts();
+      if (combinedModeEnabled) {
+        oscilando = false;
+        anguloAtual = ajustarAngulo(oscilMinGraus);
+        escreverBase(anguloAtual);
+        enviarAnguloBase();
+      }
+      readingCombinedMode = false;
+      combinedAcc = 0;
+      // cai no switch com 'comando' atual
+    } else if (comando == 'T') {
+      readingCombinedMode = true;
+      combinedAcc = 0;
+      return;
+    }
 
     // State machine: comando R<num>; pode chegar em vários bytes
     if (readingRepsTarget) {
@@ -299,6 +359,10 @@ void loop() {
       case 'H':
         pararMotores();
         desligarServos();
+        combinedModeEnabled = false;
+        noInterrupts();
+        combinedPulsePending = false;
+        interrupts();
         Serial.println("Parada de emergência ativada.");
         enviarVelocidadeTopSpin();
         enviarVelocidadeBackSpin();
@@ -468,6 +532,27 @@ void loop() {
     }
   }
 
+  // Treino combinado: ao detectar uma "bola", alterna a base entre os limites do range.
+  bool shouldToggle = false;
+  noInterrupts();
+  if (combinedPulsePending) {
+    combinedPulsePending = false;
+    shouldToggle = true;
+  }
+  interrupts();
+
+  if (combinedModeEnabled && shouldToggle) {
+    // Garante que a oscilação não tome controle do servo.
+    oscilando = false;
+
+    const int target = combinedAtMin ? oscilMaxGraus : oscilMinGraus;
+    combinedAtMin = !combinedAtMin;
+
+    anguloAtual = ajustarAngulo(target);
+    escreverBase(anguloAtual);
+    enviarAnguloBase();
+  }
+
   // Telemetria da contagem e verificação de término por repetição
   uint16_t countSnapshot;
   uint16_t targetSnapshot;
@@ -489,6 +574,10 @@ void loop() {
     interrupts();
     pararMotores();
     desligarServos();
+    combinedModeEnabled = false;
+    noInterrupts();
+    combinedPulsePending = false;
+    interrupts();
     enviarStatusCompleto();
     enviarFimRepeticao();
     // Desabilita o alvo após finalizar; a próxima configuração via 'R<num>;' já zera a contagem.
@@ -589,6 +678,11 @@ void pararMotores() {
   estadoReservatorio = false;
   anguloAtual = 90;
   oscilando = false;
+
+  // Importante: reseta o range para evitar acúmulo de deltas quando o app
+  // aplica range sempre a partir do padrão (75..105).
+  oscilMinGraus = OSC_DEFAULT_MIN_GRAUS;
+  oscilMaxGraus = OSC_DEFAULT_MAX_GRAUS;
 
   servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
   escreverBase(anguloAtual);
@@ -715,6 +809,9 @@ void handleBallPulse() {
   unsigned long now = millis();
   if (now - lastBallHitMs < BALL_DEBOUNCE_MS) return;
   lastBallHitMs = now;
+
+  // Para treino combinado: marca evento (será processado no loop).
+  combinedPulsePending = true;
 
   // Só conta "bola" quando o modo repetições está ativo.
   // Isso evita que o pushbutton continue somando após o treino finalizar (ballTarget = 0)
