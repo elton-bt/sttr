@@ -55,30 +55,30 @@ class _TrainingsPageState extends State<TrainingsPage> {
     'Drive': const _DrillConfig(
       // Motores FK-130 são bem fortes: níveis moderados evitam "atravessar" a mesa.
       // Drive: bola mais "reta" (top/back próximos) e sem oscilação por padrão.
-      topSpin: 3.0,
-      backSpin: 3.0,
-      reservoirPct: 20,
+      topSpin: 2.75,
+      backSpin: 2.75,
+      reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 80,
-      oscMaxAngle: 100,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
     ),
     'Loop': const _DrillConfig(
-      // Loop: mais topspin (top > back) e com oscilação leve para variar o alvo.
-      topSpin: 3.75,
-      backSpin: 2.50,
-      reservoirPct: 30,
-      oscFreqPct: 30,
-      oscMinAngle: 70,
-      oscMaxAngle: 110,
+      // Loop: mais topspin (top > back).
+      topSpin: 3.50,
+      backSpin: 2.25,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
     ),
     'Push': const _DrillConfig(
-      // Push: mais backspin (back > top) e variação menor de posição.
-      topSpin: 2.0,
-      backSpin: 3.25,
-      reservoirPct: 20,
-      oscFreqPct: 20,
-      oscMinAngle: 78,
-      oscMaxAngle: 102,
+      // Push: mais backspin (back > top) e menor potência de lançamento.
+      topSpin: 1.75,
+      backSpin: 3.0,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
     ),
 
     // Combinados (por enquanto é só um placeholder de configuração base;
@@ -86,10 +86,10 @@ class _TrainingsPageState extends State<TrainingsPage> {
     'Drive(F)Drive(B)': const _DrillConfig(
       topSpin: 3.0,
       backSpin: 3.0,
-      reservoirPct: 20,
+      reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 80,
-      oscMaxAngle: 100,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
     ),
   };
 
