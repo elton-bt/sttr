@@ -921,7 +921,7 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
 
   void _bumpOscFreq(int delta) {
     setState(() {
-      _oscFreqPct = (_oscFreqPct + delta).clamp(10, 100);
+      _oscFreqPct = (_oscFreqPct + delta).clamp(0, 100);
     });
   }
 
