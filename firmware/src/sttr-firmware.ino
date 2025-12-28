@@ -88,9 +88,30 @@ const int oscilRangeStep = 2;
 // 5 = Drive(B)Drive(B)Drive(C)         -> B, B, C, B, B, C...
 // 6 = Drive(B)Drive(B)Drive(F)         -> B, B, F, B, B, F...
 // 7 = Drive aleatório                  -> random(min..max) a cada bola
+// 8 = Push(F)Drive(F)                  -> F, F...
+// 9 = Push(B)Loop(B)                   -> B, B...
+// 10 = Push(B)Loop(F)                  -> B, F...
+// 11 = Push(B)Loop(F)Drive(B)          -> B, F, B...
+// 12 = Loop(F)Drive(F)Drive(B)         -> F, F, B...
 uint8_t combinedMode = 0;
 uint8_t combinedStepIndex = 0;
 volatile bool combinedPulsePending = false;
+
+// Sequência de spin por bola (comando Vt1,b1,t2,b2,t3,b3;)
+// Valores em "steps" da escala do app: 0..40 (cada step = 0.25 no nível 0.00..10.00)
+bool readingSpinSeq = false;
+uint8_t spinFieldIndex = 0; // 0..5 (t1,b1,t2,b2,t3,b3)
+uint16_t spinAcc = 0;
+
+uint8_t spinTopSteps[3] = {0, 0, 0};
+uint8_t spinBackSteps[3] = {0, 0, 0};
+uint8_t spinSeqLen = 0; // 0 = desabilitado; 2 ou 3 = habilitado
+uint8_t spinStepIndex = 0;
+
+// Spin aleatório por bola (usa os presets enviados via V...;)
+bool spinRandomEnabled = false;
+bool readingSpinRandom = false;
+uint16_t spinRandomAcc = 0;
 
 // Parser simples para comando T<num>; (habilita/desabilita treino combinado)
 bool readingCombinedMode = false;
@@ -101,10 +122,15 @@ static uint8_t combinedSeqLen(uint8_t mode) {
     case 1:
     case 2:
     case 3:
+    case 8:
+    case 9:
+    case 10:
       return 2;
     case 4:
     case 5:
     case 6:
+    case 11:
+    case 12:
       return 3;
     case 7:
       return 1;
@@ -141,9 +167,83 @@ static int combinedTargetForIndex(uint8_t mode, uint8_t idx, int minA, int maxA)
     case 7: { // random (tratado fora)
       return center;
     }
+    case 8: { // F, F
+      (void)idx;
+      return minA;
+    }
+    case 9: { // B, B
+      (void)idx;
+      return maxA;
+    }
+    case 10: { // B, F
+      return (idx % 2 == 0) ? maxA : minA;
+    }
+    case 11: { // B, F, B
+      if (idx % 3 == 1) return minA;
+      return maxA;
+    }
+    case 12: { // F, F, B
+      if (idx % 3 == 2) return maxA;
+      return minA;
+    }
     default:
       return center;
   }
+}
+
+// Forward declarations needed because helpers below are defined before the
+// Arduino auto-prototype step sometimes picks them up under PlatformIO.
+static float roundToStep(float v, float step);
+static int nivelParaPwm(float nivel);
+void enviarVelocidadeTopSpin();
+void enviarVelocidadeBackSpin();
+
+static uint8_t nivelParaSteps(float nivel) {
+  float n = nivel;
+  if (n < SPIN_LEVEL_MIN) n = SPIN_LEVEL_MIN;
+  if (n > SPIN_LEVEL_MAX) n = SPIN_LEVEL_MAX;
+  const float stepsF = n / SPIN_LEVEL_STEP;
+  long s = lroundf(stepsF);
+  if (s < 0) s = 0;
+  if (s > 40) s = 40;
+  return (uint8_t)s;
+}
+
+static void aplicarSpinNivel(float topLevel, float backLevel, bool enviarTelemetria) {
+  nivelTopSpin = roundToStep(constrain(topLevel, SPIN_LEVEL_MIN, SPIN_LEVEL_MAX), SPIN_LEVEL_STEP);
+  nivelBackSpin = roundToStep(constrain(backLevel, SPIN_LEVEL_MIN, SPIN_LEVEL_MAX), SPIN_LEVEL_STEP);
+
+  velocidadeTopSpin = nivelParaPwm(nivelTopSpin);
+  if (velocidadeTopSpin <= 0) {
+    motorTopSpin->setSpeed(0);
+    motorTopSpin->run(RELEASE);
+  } else {
+    motorTopSpin->setSpeed(velocidadeTopSpin);
+    motorTopSpin->run(BACKWARD);
+  }
+
+  velocidadeBackSpin = nivelParaPwm(nivelBackSpin);
+  if (velocidadeBackSpin <= 0) {
+    motorBackSpin->setSpeed(0);
+    motorBackSpin->run(RELEASE);
+  } else {
+    motorBackSpin->setSpeed(velocidadeBackSpin);
+    motorBackSpin->run(FORWARD);
+  }
+
+  if (enviarTelemetria) {
+    enviarVelocidadeTopSpin();
+    enviarVelocidadeBackSpin();
+  }
+}
+
+static void aplicarSpinSequenciaIndex(uint8_t idx, bool enviarTelemetria) {
+  if (spinSeqLen == 0) return;
+  if (idx >= spinSeqLen) idx = 0;
+  const uint8_t i = idx % 3;
+  const float topLevel = (float)spinTopSteps[i] * SPIN_LEVEL_STEP;
+  const float backLevel = (float)spinBackSteps[i] * SPIN_LEVEL_STEP;
+  aplicarSpinNivel(topLevel, backLevel, enviarTelemetria);
 }
 
 // Debounce de escrita no servo do reservatório
@@ -242,11 +342,11 @@ void loop() {
   if (BTSerial.available() > 0) {
     comando = BTSerial.read();
 
-    // State machine: comando T<num>; (0..7) pode chegar em vários bytes
+    // State machine: comando T<num>; (0..12) pode chegar em vários bytes
     if (readingCombinedMode) {
       if (comando >= '0' && comando <= '9') {
         const uint16_t next = (uint16_t)(combinedAcc * 10u + (uint16_t)(comando - '0'));
-        combinedAcc = (next > 7u) ? 7u : next;
+        combinedAcc = (next > 12u) ? 12u : next;
         return;
       }
 
@@ -260,6 +360,13 @@ void loop() {
         if (combinedMode > 0) {
           // Ao habilitar, posiciona na 1ª posição do padrão (primeira bola sai daqui).
           oscilando = false;
+
+          // Se houver sequência de spin, reinicia para a bola 1.
+          if (spinSeqLen > 0) {
+            spinStepIndex = spinRandomEnabled ? (uint8_t)random(0, (long)spinSeqLen) : 0;
+            aplicarSpinSequenciaIndex(spinStepIndex, true);
+          }
+
           const int minA = oscilMinGraus;
           const int maxA = oscilMaxGraus;
           int target;
@@ -287,6 +394,13 @@ void loop() {
       interrupts();
       if (combinedMode > 0) {
         oscilando = false;
+
+        // Se houver sequência de spin, reinicia para a bola 1.
+        if (spinSeqLen > 0) {
+          spinStepIndex = spinRandomEnabled ? (uint8_t)random(0, (long)spinSeqLen) : 0;
+          aplicarSpinSequenciaIndex(spinStepIndex, true);
+        }
+
         const int minA = oscilMinGraus;
         const int maxA = oscilMaxGraus;
         int target;
@@ -306,6 +420,106 @@ void loop() {
     } else if (comando == 'T') {
       readingCombinedMode = true;
       combinedAcc = 0;
+      return;
+    }
+
+    // State machine: comando Vt1,b1,t2,b2,t3,b3; (0..40) pode chegar em vários bytes
+    if (readingSpinSeq) {
+      if (comando >= '0' && comando <= '9') {
+        const uint16_t next = (uint16_t)(spinAcc * 10u + (uint16_t)(comando - '0'));
+        spinAcc = (next > 40u) ? 40u : next;
+        return;
+      }
+
+      const bool isDelimiter = (comando == ',' || comando == ';' || comando == '\n' || comando == '\r' || comando == ' ');
+      if (isDelimiter) {
+        // Armazena o campo atual (se ainda estiver dentro do esperado)
+        if (spinFieldIndex < 6) {
+          const uint8_t v = (uint8_t)((spinAcc > 40u) ? 40u : spinAcc);
+          const uint8_t pairIdx = (uint8_t)(spinFieldIndex / 2u);
+          if ((spinFieldIndex % 2u) == 0u) {
+            spinTopSteps[pairIdx] = v;
+          } else {
+            spinBackSteps[pairIdx] = v;
+          }
+        }
+
+        spinFieldIndex = (spinFieldIndex < 255u) ? (uint8_t)(spinFieldIndex + 1u) : spinFieldIndex;
+        spinAcc = 0;
+
+        // Finaliza ao receber ';' ou delimitador de linha/espaço
+        if (comando == ',' ) {
+          return;
+        }
+
+        // Decide o tamanho da sequência (2 se o 3º par duplicar o 2º; senão 3)
+        if (spinTopSteps[2] == spinTopSteps[1] && spinBackSteps[2] == spinBackSteps[1]) {
+          spinSeqLen = 2;
+        } else {
+          spinSeqLen = 3;
+        }
+        spinStepIndex = 0;
+        aplicarSpinSequenciaIndex(spinStepIndex, true);
+
+        readingSpinSeq = false;
+        spinFieldIndex = 0;
+        spinAcc = 0;
+        return;
+      }
+
+      // Se veio algo inesperado, finaliza e segue o fluxo normal.
+      if (spinTopSteps[2] == spinTopSteps[1] && spinBackSteps[2] == spinBackSteps[1]) {
+        spinSeqLen = 2;
+      } else {
+        spinSeqLen = 3;
+      }
+      spinStepIndex = 0;
+      aplicarSpinSequenciaIndex(spinStepIndex, true);
+      readingSpinSeq = false;
+      spinFieldIndex = 0;
+      spinAcc = 0;
+      // cai no switch com 'comando' atual
+    } else if (comando == 'V') {
+      // Inicializa com o nível atual (para tolerar frames parciais)
+      const uint8_t curT = nivelParaSteps(nivelTopSpin);
+      const uint8_t curB = nivelParaSteps(nivelBackSpin);
+      spinTopSteps[0] = curT;
+      spinBackSteps[0] = curB;
+      spinTopSteps[1] = curT;
+      spinBackSteps[1] = curB;
+      spinTopSteps[2] = curT;
+      spinBackSteps[2] = curB;
+
+      spinSeqLen = 0; // só habilita ao finalizar
+      readingSpinSeq = true;
+      spinFieldIndex = 0;
+      spinAcc = 0;
+      return;
+    }
+
+    // State machine: comando U<num>; (0..1) habilita/desabilita spin aleatório por bola
+    if (readingSpinRandom) {
+      if (comando >= '0' && comando <= '9') {
+        const uint16_t next = (uint16_t)(spinRandomAcc * 10u + (uint16_t)(comando - '0'));
+        spinRandomAcc = (next > 1u) ? 1u : next;
+        return;
+      }
+
+      if (comando == ';' || comando == '\n' || comando == '\r' || comando == ' ') {
+        spinRandomEnabled = (spinRandomAcc != 0);
+        readingSpinRandom = false;
+        spinRandomAcc = 0;
+        return;
+      }
+
+      // Se veio algo inesperado, finaliza e segue o fluxo normal.
+      spinRandomEnabled = (spinRandomAcc != 0);
+      readingSpinRandom = false;
+      spinRandomAcc = 0;
+      // cai no switch com 'comando' atual
+    } else if (comando == 'U') {
+      readingSpinRandom = true;
+      spinRandomAcc = 0;
       return;
     }
 
@@ -441,6 +655,11 @@ void loop() {
         desligarServos();
         combinedMode = 0;
         combinedStepIndex = 0;
+        spinSeqLen = 0;
+        spinStepIndex = 0;
+        spinRandomEnabled = false;
+        readingSpinRandom = false;
+        spinRandomAcc = 0;
         noInterrupts();
         combinedPulsePending = false;
         interrupts();
@@ -642,6 +861,20 @@ void loop() {
       target = combinedTargetForIndex(combinedMode, combinedStepIndex, minA, maxA);
     }
 
+    // Se houver sequência de spin, avança para a próxima bola.
+    // Se U estiver habilitado, escolhe aleatoriamente entre os presets.
+    if (spinSeqLen > 0) {
+      uint8_t nextSpin;
+      if (spinRandomEnabled) {
+        nextSpin = (uint8_t)random(0, (long)spinSeqLen);
+      } else {
+        nextSpin = (uint8_t)(spinStepIndex + 1);
+        nextSpin = (uint8_t)(nextSpin % spinSeqLen);
+      }
+      spinStepIndex = nextSpin;
+      aplicarSpinSequenciaIndex(spinStepIndex, true);
+    }
+
     anguloAtual = ajustarAngulo(target);
     anguloFiltro = (float)anguloAtual;
     escreverBase(anguloAtual);
@@ -671,6 +904,11 @@ void loop() {
     desligarServos();
     combinedMode = 0;
     combinedStepIndex = 0;
+    spinSeqLen = 0;
+    spinStepIndex = 0;
+    spinRandomEnabled = false;
+    readingSpinRandom = false;
+    spinRandomAcc = 0;
     noInterrupts();
     combinedPulsePending = false;
     interrupts();
@@ -769,6 +1007,18 @@ void pararMotores() {
   velocidadeBackSpin = 0;
   nivelTopSpin = 0.0f;
   nivelBackSpin = 0.0f;
+
+  spinSeqLen = 0;
+  spinStepIndex = 0;
+  spinRandomEnabled = false;
+  readingSpinRandom = false;
+  spinRandomAcc = 0;
+  spinTopSteps[0] = 0;
+  spinBackSteps[0] = 0;
+  spinTopSteps[1] = 0;
+  spinBackSteps[1] = 0;
+  spinTopSteps[2] = 0;
+  spinBackSteps[2] = 0;
 
   pulsoReservatorio = pulsoReservatorioParado;
   estadoReservatorio = false;
