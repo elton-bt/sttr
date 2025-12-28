@@ -259,7 +259,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
   void _increment() {
     setState(() {
       if (useTime) {
-        seconds = (seconds + 10).clamp(5, 600);
+        seconds = (seconds + 10).clamp(10, 600);
       } else {
         reps = (reps + 1).clamp(1, 500);
       }
@@ -269,7 +269,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
   void _decrement() {
     setState(() {
       if (useTime) {
-        seconds = (seconds - 10).clamp(5, 600);
+        seconds = (seconds - 10).clamp(10, 600);
       } else {
         reps = (reps - 1).clamp(1, 500);
       }
