@@ -48,7 +48,8 @@ class TrainingsPage extends StatefulWidget {
   State<TrainingsPage> createState() => _TrainingsPageState();
 }
 
-class _TrainingsPageState extends State<TrainingsPage> {
+class _TrainingsPageState extends State<TrainingsPage>
+    with AutomaticKeepAliveClientMixin {
   final _cmdBus = CommandBus.instance;
   late final ValueNotifier<RepsProgress> _repsNotifier = _cmdBus.repsProgress;
   final Map<String, _DrillConfig> _drills = {
@@ -367,7 +368,11 @@ class _TrainingsPageState extends State<TrainingsPage> {
   }
 
   @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
     final highlight = theme.colorScheme.primary;
 

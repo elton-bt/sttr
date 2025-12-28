@@ -16,7 +16,8 @@ class ControlPage extends StatefulWidget {
   State<ControlPage> createState() => _ControlPageState();
 }
 
-class _ControlPageState extends State<ControlPage> {
+class _ControlPageState extends State<ControlPage>
+    with AutomaticKeepAliveClientMixin {
   final FlutterBluetoothSerial _bluetooth = FlutterBluetoothSerial.instance;
   BluetoothConnection? _connection;
 
@@ -466,7 +467,11 @@ class _ControlPageState extends State<ControlPage> {
   int _clampInt(int value, int min, int max) => value.clamp(min, max).toInt();
 
   @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     return Scaffold(
       body: SafeArea(
         child: Container(
