@@ -129,6 +129,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
   }
 
   Future<void> _startDrill() async {
+    final startedAt = DateTime.now();
     final drill = _drills[_selectedDrill];
     if (drill == null) return;
     if (!_cmdBus.isConnected) {
@@ -162,10 +163,16 @@ class _TrainingsPageState extends State<TrainingsPage> {
     await _cmdBus.send(isCombined ? 'T1;' : 'T0;');
 
     if (useTime) {
-      final duration = Duration(seconds: seconds.round());
-      _stopTimer = Timer(duration, () {
-        _stopDrill();
-      });
+      final requested = Duration(seconds: seconds.round());
+      final elapsed = DateTime.now().difference(startedAt);
+      final remaining = requested - elapsed;
+
+      if (remaining <= Duration.zero) {
+        // Se demorou demais para preparar/enviar comandos, para imediatamente.
+        scheduleMicrotask(_stopDrill);
+      } else {
+        _stopTimer = Timer(remaining, _stopDrill);
+      }
     }
 
     if (!mounted) return;
@@ -175,6 +182,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
   Future<void> _stopDrill() async {
     _stopTimer?.cancel();
     _stopTimer = null;
+    // Best-effort: com timeout no CommandBus, não fica preso se o BT travar.
     await _cmdBus.send('T0;');
     await _cmdBus.send('H');
     if (mounted) {
