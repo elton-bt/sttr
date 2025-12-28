@@ -125,7 +125,6 @@ class _TrainingsPageState extends State<TrainingsPage> {
     if (!useTime && progress.done && running) {
       _stopTimer?.cancel();
       setState(() => running = false);
-      _showToast('Treino finalizado por repetições.');
     }
   }
 
@@ -141,7 +140,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
 
     if (!useTime) {
       // Define alvo de repetições no firmware e reseta contagem
-      final okTarget = await _cmdBus.send('R${reps};');
+      final okTarget = await _cmdBus.send('R$reps;');
       if (!okTarget) {
         _showToast('Falha ao preparar contador de bolas.');
         return;
