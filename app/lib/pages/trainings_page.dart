@@ -820,6 +820,8 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
   late int _oscMin = widget.initial.oscMinAngle;
   late int _oscMax = widget.initial.oscMaxAngle;
 
+  bool get _isCombined => widget.name == 'Drive(F)Drive(B)';
+
   void _bumpSpin(bool isTop, double delta) {
     setState(() {
       final next = ((isTop ? _topSpin : _backSpin) + delta).clamp(0.0, 10.0);
@@ -868,7 +870,7 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
         topSpin: _topSpin,
         backSpin: _backSpin,
         reservoirPct: _reservoir,
-        oscFreqPct: _oscFreqPct,
+        oscFreqPct: _isCombined ? 0 : _oscFreqPct,
         oscMinAngle: _oscMin,
         oscMaxAngle: _oscMax,
       ),
@@ -939,14 +941,16 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
                 onDecrement: () => _bumpReservoir(-10),
                 highlight: widget.highlight,
               ),
-              const SizedBox(height: 10),
-              _SheetStepperField(
-                label: 'Oscilação (%)',
-                value: '$_oscFreqPct',
-                onIncrement: () => _bumpOscFreq(10),
-                onDecrement: () => _bumpOscFreq(-10),
-                highlight: widget.highlight,
-              ),
+              if (!_isCombined) ...[
+                const SizedBox(height: 10),
+                _SheetStepperField(
+                  label: 'Oscilação (%)',
+                  value: '$_oscFreqPct',
+                  onIncrement: () => _bumpOscFreq(10),
+                  onDecrement: () => _bumpOscFreq(-10),
+                  highlight: widget.highlight,
+                ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: [
