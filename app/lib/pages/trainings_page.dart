@@ -13,38 +13,90 @@ const Map<String, int> _combinedModeByName = {
   'Drive(B)Drive(B)Drive(C)': 5,
   'Drive(B)Drive(B)Drive(F)': 6,
   'Drive aleatório': 7,
+  'Tudo aleatório': 7,
+
+  // Novos combinados com mudança de spin/velocidade entre bolas.
+  // Obs: o modo define apenas a sequência de posições (F/C/B). Os spins por bola
+  // são enviados pelo app via comando V...; no start do drill.
+  'Push(F)Drive(F)': 8,
+  'Push(B)Loop(B)': 9,
+  'Push(B)Loop(F)': 10,
+  // Padrão F,B (já existe no modo 1)
+  'Push(F)Loop(B)': 1,
+  'Loop(F)Drive(B)': 1,
+  'Push(B)Loop(F)Drive(B)': 11,
+  'Loop(F)Drive(F)Drive(B)': 12,
 };
 
 bool _isCombinedDrillName(String name) => _combinedModeByName.containsKey(name);
 
-class _DrillConfig {
-  const _DrillConfig({
-    required this.topSpin,
-    required this.backSpin,
+class _BallConfig {
+  const _BallConfig({required this.topSpin, required this.backSpin});
+
+  final double topSpin;
+  final double backSpin;
+
+  _BallConfig copyWith({double? topSpin, double? backSpin}) {
+    return _BallConfig(
+      topSpin: topSpin ?? this.topSpin,
+      backSpin: backSpin ?? this.backSpin,
+    );
+  }
+}
+
+abstract class _TrainingConfig {
+  const _TrainingConfig();
+
+  int get reservoirPct;
+  int get oscFreqPct;
+  int get oscMinAngle;
+  int get oscMaxAngle;
+
+  List<_BallConfig> get balls;
+
+  _TrainingConfig copyWith({
+    List<_BallConfig>? balls,
+    int? reservoirPct,
+    int? oscFreqPct,
+    int? oscMinAngle,
+    int? oscMaxAngle,
+  });
+}
+
+class _SingleTrainingConfig extends _TrainingConfig {
+  const _SingleTrainingConfig({
+    required this.ball,
     required this.reservoirPct,
     required this.oscFreqPct,
     required this.oscMinAngle,
     required this.oscMaxAngle,
   });
 
-  final double topSpin;
-  final double backSpin;
-  final int reservoirPct; // 0-100%
-  final int oscFreqPct; // 0-100%
+  final _BallConfig ball;
+
+  @override
+  final int reservoirPct;
+  @override
+  final int oscFreqPct;
+  @override
   final int oscMinAngle;
+  @override
   final int oscMaxAngle;
 
-  _DrillConfig copyWith({
-    double? topSpin,
-    double? backSpin,
+  @override
+  List<_BallConfig> get balls => [ball];
+
+  @override
+  _SingleTrainingConfig copyWith({
+    List<_BallConfig>? balls,
     int? reservoirPct,
     int? oscFreqPct,
     int? oscMinAngle,
     int? oscMaxAngle,
   }) {
-    return _DrillConfig(
-      topSpin: topSpin ?? this.topSpin,
-      backSpin: backSpin ?? this.backSpin,
+    final nextBall = (balls != null && balls.isNotEmpty) ? balls.first : ball;
+    return _SingleTrainingConfig(
+      ball: nextBall,
       reservoirPct: reservoirPct ?? this.reservoirPct,
       oscFreqPct: oscFreqPct ?? this.oscFreqPct,
       oscMinAngle: oscMinAngle ?? this.oscMinAngle,
@@ -52,6 +104,47 @@ class _DrillConfig {
     );
   }
 }
+
+class _MultiTrainingConfig extends _TrainingConfig {
+  const _MultiTrainingConfig({
+    required this.balls,
+    required this.reservoirPct,
+    required this.oscFreqPct,
+    required this.oscMinAngle,
+    required this.oscMaxAngle,
+  });
+
+  @override
+  final List<_BallConfig> balls;
+
+  @override
+  final int reservoirPct;
+  @override
+  final int oscFreqPct;
+  @override
+  final int oscMinAngle;
+  @override
+  final int oscMaxAngle;
+
+  @override
+  _MultiTrainingConfig copyWith({
+    List<_BallConfig>? balls,
+    int? reservoirPct,
+    int? oscFreqPct,
+    int? oscMinAngle,
+    int? oscMaxAngle,
+  }) {
+    return _MultiTrainingConfig(
+      balls: balls ?? this.balls,
+      reservoirPct: reservoirPct ?? this.reservoirPct,
+      oscFreqPct: oscFreqPct ?? this.oscFreqPct,
+      oscMinAngle: oscMinAngle ?? this.oscMinAngle,
+      oscMaxAngle: oscMaxAngle ?? this.oscMaxAngle,
+    );
+  }
+}
+
+// (antigo _DrillConfig foi substituído por _TrainingConfig + _BallConfig)
 
 class TrainingsPage extends StatefulWidget {
   const TrainingsPage({super.key});
@@ -64,30 +157,31 @@ class _TrainingsPageState extends State<TrainingsPage>
     with AutomaticKeepAliveClientMixin {
   final _cmdBus = CommandBus.instance;
   late final ValueNotifier<RepsProgress> _repsNotifier = _cmdBus.repsProgress;
-  final Map<String, _DrillConfig> _drills = {
-    'Drive': const _DrillConfig(
+  static const _BallConfig _driveBall = _BallConfig(topSpin: 2.75, backSpin: 2.75);
+  static const _BallConfig _loopBall = _BallConfig(topSpin: 3.50, backSpin: 2.25);
+  static const _BallConfig _pushBall = _BallConfig(topSpin: 1.75, backSpin: 3.00);
+
+  final Map<String, _TrainingConfig> _drills = {
+    'Drive': const _SingleTrainingConfig(
       // Motores FK-130 são bem fortes: níveis moderados evitam "atravessar" a mesa.
       // Drive: bola mais "reta" (top/back próximos) e sem oscilação por padrão.
-      topSpin: 2.75,
-      backSpin: 2.75,
+      ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
-    'Loop': const _DrillConfig(
+    'Loop': const _SingleTrainingConfig(
       // Loop: mais topspin (top > back).
-      topSpin: 3.50,
-      backSpin: 2.25,
+      ball: _loopBall,
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
-    'Push': const _DrillConfig(
+    'Push': const _SingleTrainingConfig(
       // Push: mais backspin (back > top) e menor potência de lançamento.
-      topSpin: 1.75,
-      backSpin: 3.0,
+      ball: _pushBall,
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
@@ -96,58 +190,110 @@ class _TrainingsPageState extends State<TrainingsPage>
 
     // Combinados (por enquanto é só um placeholder de configuração base;
     // a lógica específica será implementada depois.)
-    'Drive(F)Drive(B)': const _DrillConfig(
-      topSpin: 2.75,
-      backSpin: 2.75,
+    'Drive(F)Drive(B)': const _SingleTrainingConfig(
+      ball: _driveBall,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(F)Drive(C)': const _SingleTrainingConfig(
+      ball: _driveBall,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(C)Drive(B)': const _SingleTrainingConfig(
+      ball: _driveBall,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(F)Drive(C)Drive(B)': const _SingleTrainingConfig(
+      ball: _driveBall,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(B)Drive(B)Drive(C)': const _SingleTrainingConfig(
+      ball: _driveBall,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(B)Drive(B)Drive(F)': const _SingleTrainingConfig(
+      ball: _driveBall,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive aleatório': const _SingleTrainingConfig(
+      ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
 
-    'Drive(F)Drive(C)': const _DrillConfig(
-      topSpin: 2.75,
-      backSpin: 2.75,
+    'Tudo aleatório': const _MultiTrainingConfig(
+      // 3 presets (Drive/Loop/Push) para o firmware sortear o spin a cada bola.
+      balls: [_driveBall, _loopBall, _pushBall],
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
-    'Drive(C)Drive(B)': const _DrillConfig(
-      topSpin: 2.75,
-      backSpin: 2.75,
+
+    // ===== Novos combinados com 2 ou 3 bolas e mudança de spin =====
+    'Push(F)Drive(F)': const _MultiTrainingConfig(
+      balls: [_pushBall, _driveBall],
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
-    'Drive(F)Drive(C)Drive(B)': const _DrillConfig(
-      topSpin: 2.75,
-      backSpin: 2.75,
+    'Push(B)Loop(B)': const _MultiTrainingConfig(
+      balls: [_pushBall, _loopBall],
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
-    'Drive(B)Drive(B)Drive(C)': const _DrillConfig(
-      topSpin: 2.75,
-      backSpin: 2.75,
+    'Push(B)Loop(F)': const _MultiTrainingConfig(
+      balls: [_pushBall, _loopBall],
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
-    'Drive(B)Drive(B)Drive(F)': const _DrillConfig(
-      topSpin: 2.75,
-      backSpin: 2.75,
+    'Push(F)Loop(B)': const _MultiTrainingConfig(
+      balls: [_pushBall, _loopBall],
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
       oscMaxAngle: 105,
     ),
-    'Drive aleatório': const _DrillConfig(
-      topSpin: 2.75,
-      backSpin: 2.75,
+    'Loop(F)Drive(B)': const _MultiTrainingConfig(
+      balls: [_loopBall, _driveBall],
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Push(B)Loop(F)Drive(B)': const _MultiTrainingConfig(
+      balls: [_pushBall, _loopBall, _driveBall],
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Loop(F)Drive(F)Drive(B)': const _MultiTrainingConfig(
+      balls: [_loopBall, _driveBall, _driveBall],
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
@@ -252,7 +398,7 @@ class _TrainingsPageState extends State<TrainingsPage>
       _cmdBus.resetReps();
     }
 
-    final ok = await _applyDrillConfig(drill);
+    final ok = await _applyTrainingConfig(_selectedDrill, drill);
     if (!ok) {
       _showToast('Falha ao enviar comandos. Verifique a conexão.');
       return;
@@ -293,18 +439,26 @@ class _TrainingsPageState extends State<TrainingsPage>
     }
   }
 
-  Future<bool> _applyDrillConfig(_DrillConfig cfg) async {
+  Future<bool> _applyTrainingConfig(String name, _TrainingConfig cfg) async {
     // Garante estado conhecido
     final stopped = await _cmdBus.send('H');
     if (!stopped) return false;
 
-    // TopSpin / BackSpin (0.25 por passo)
-    final topSteps = (cfg.topSpin / 0.25).round().clamp(0, 40);
-    final backSteps = (cfg.backSpin / 0.25).round().clamp(0, 40);
+    final isCombined = _isCombinedDrillName(name);
+    final effectiveOsc = isCombined ? 0 : cfg.oscFreqPct;
 
+    // Se for drill multi-bola (com mudança de spin), enviamos a sequência de
+    // top/back por bola via comando V...; (firmware aplica automaticamente no
+    // início e a cada bola detectada).
+    final isMulti = cfg.balls.length > 1;
+
+    // Treino especial: tudo aleatório = posição aleatória (T7) + spin aleatório
+    // (firmware escolhe entre os 3 presets enviados em V...; a cada bola).
+    final spinRandom = name == 'Tudo aleatório';
+    final uCmd = spinRandom ? 'U1;' : 'U0;';
+
+    // Comandos comuns: reservatório, oscilação e range.
     final cmds = <String>[];
-    cmds.addAll(List.filled(topSteps, 'A'));
-    cmds.addAll(List.filled(backSteps, 'Z'));
 
     // Reservatório: liga (E) e acelera com F (10% por passo) a partir de 10%
     if (cfg.reservoirPct > 0) {
@@ -314,9 +468,9 @@ class _TrainingsPageState extends State<TrainingsPage>
     }
 
     // Oscilação: liga (K) e ajusta frequência com L (0.02 ≈ 10%/3 por passo)
-    if (cfg.oscFreqPct > 0) {
+    if (effectiveOsc > 0) {
       cmds.add('K');
-      final steps = ((cfg.oscFreqPct - 10) / 10 * 3).round().clamp(0, 27);
+      final steps = ((effectiveOsc - 10) / 10 * 3).round().clamp(0, 27);
       cmds.addAll(List.filled(steps, 'L'));
     }
 
@@ -335,11 +489,55 @@ class _TrainingsPageState extends State<TrainingsPage>
       cmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
     }
 
+    if (!isMulti) {
+      // TopSpin / BackSpin (0.25 por passo)
+      final ball = cfg.balls.first;
+      final topSteps = (ball.topSpin / 0.25).round().clamp(0, 40);
+      final backSteps = (ball.backSpin / 0.25).round().clamp(0, 40);
+      final spinCmds = <String>[];
+      spinCmds.addAll(List.filled(topSteps, 'A'));
+      spinCmds.addAll(List.filled(backSteps, 'Z'));
+      // Primeiro spin, depois periféricos (mantém comportamento atual)
+      final sent = await _cmdBus.sendMany(
+        [...spinCmds, ...cmds, uCmd],
+        gap: const Duration(milliseconds: 40),
+      );
+      return sent;
+    }
+
+    // Multi-bola: envia periféricos e, por último, a sequência V (spin por bola).
+    final v = _buildSpinSequenceCommand(cfg.balls);
     final sent = await _cmdBus.sendMany(
-      cmds,
+      [...cmds, uCmd, v],
       gap: const Duration(milliseconds: 40),
     );
     return sent;
+  }
+
+  String _buildSpinSequenceCommand(List<_BallConfig> balls) {
+    // Firmware espera 3 pares (t1,b1,t2,b2,t3,b3). Para drills de 2 bolas,
+    // duplicamos a 2ª bola como 3ª para manter a sequência consistente.
+    final normalized = <_BallConfig>[];
+    normalized.addAll(balls);
+    if (normalized.length == 1) {
+      normalized.add(normalized.first);
+      normalized.add(normalized.first);
+    } else if (normalized.length == 2) {
+      normalized.add(normalized.last);
+    } else if (normalized.length > 3) {
+      normalized.removeRange(3, normalized.length);
+    }
+
+    int steps(double v) => (v / 0.25).round().clamp(0, 40);
+
+    final t1 = steps(normalized[0].topSpin);
+    final b1 = steps(normalized[0].backSpin);
+    final t2 = steps(normalized[1].topSpin);
+    final b2 = steps(normalized[1].backSpin);
+    final t3 = steps(normalized[2].topSpin);
+    final b3 = steps(normalized[2].backSpin);
+
+    return 'V$t1,$b1,$t2,$b2,$t3,$b3;';
   }
 
   void _showToast(String msg) {
@@ -403,7 +601,7 @@ class _TrainingsPageState extends State<TrainingsPage>
     final drill = _drills[name];
     if (drill == null) return;
 
-    final updated = await showModalBottomSheet<_DrillConfig>(
+    final updated = await showModalBottomSheet<_TrainingConfig>(
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF0f1624),
@@ -595,6 +793,71 @@ class _TrainingsPageState extends State<TrainingsPage>
                           onTap: () => _selectDrill('Drive aleatório'),
                           onLongPress: () =>
                               _openDrillEditor('Drive aleatório'),
+                        ),
+
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Push(F)Drive(F)',
+                          selected: _selectedDrill == 'Push(F)Drive(F)',
+                          onTap: () => _selectDrill('Push(F)Drive(F)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Push(F)Drive(F)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Push(B)Loop(B)',
+                          selected: _selectedDrill == 'Push(B)Loop(B)',
+                          onTap: () => _selectDrill('Push(B)Loop(B)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Push(B)Loop(B)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Push(B)Loop(F)',
+                          selected: _selectedDrill == 'Push(B)Loop(F)',
+                          onTap: () => _selectDrill('Push(B)Loop(F)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Push(B)Loop(F)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Push(F)Loop(B)',
+                          selected: _selectedDrill == 'Push(F)Loop(B)',
+                          onTap: () => _selectDrill('Push(F)Loop(B)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Push(F)Loop(B)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Loop(F)Drive(B)',
+                          selected: _selectedDrill == 'Loop(F)Drive(B)',
+                          onTap: () => _selectDrill('Loop(F)Drive(B)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Loop(F)Drive(B)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Push(B)Loop(F)Drive(B)',
+                          selected: _selectedDrill == 'Push(B)Loop(F)Drive(B)',
+                          onTap: () => _selectDrill('Push(B)Loop(F)Drive(B)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Push(B)Loop(F)Drive(B)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Loop(F)Drive(F)Drive(B)',
+                          selected: _selectedDrill == 'Loop(F)Drive(F)Drive(B)',
+                          onTap: () => _selectDrill('Loop(F)Drive(F)Drive(B)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Loop(F)Drive(F)Drive(B)'),
+                        ),
+
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Tudo aleatório',
+                          selected: _selectedDrill == 'Tudo aleatório',
+                          onTap: () => _selectDrill('Tudo aleatório'),
+                          onLongPress: () => _openDrillEditor('Tudo aleatório'),
                         ),
                       ],
                     ),
@@ -1005,15 +1268,14 @@ class _DrillConfigSheet extends StatefulWidget {
 
   final String name;
   final Color highlight;
-  final _DrillConfig initial;
+  final _TrainingConfig initial;
 
   @override
   State<_DrillConfigSheet> createState() => _DrillConfigSheetState();
 }
 
 class _DrillConfigSheetState extends State<_DrillConfigSheet> {
-  late double _topSpin = widget.initial.topSpin;
-  late double _backSpin = widget.initial.backSpin;
+  late List<_BallConfig> _balls = List<_BallConfig>.of(widget.initial.balls);
   late int _reservoir = widget.initial.reservoirPct;
   late int _oscFreqPct = widget.initial.oscFreqPct;
   late int _oscMin = widget.initial.oscMinAngle;
@@ -1021,15 +1283,16 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
 
   bool get _isCombined => _isCombinedDrillName(widget.name);
 
-  void _bumpSpin(bool isTop, double delta) {
+  void _bumpBallSpin(int idx, bool isTop, double delta) {
     setState(() {
-      final next = ((isTop ? _topSpin : _backSpin) + delta).clamp(0.0, 10.0);
+      final current = _balls[idx];
+      final currentV = isTop ? current.topSpin : current.backSpin;
+      final next = (currentV + delta).clamp(0.0, 10.0);
       final rounded = (next / 0.25).round() * 0.25;
-      if (isTop) {
-        _topSpin = rounded;
-      } else {
-        _backSpin = rounded;
-      }
+      _balls[idx] = current.copyWith(
+        topSpin: isTop ? rounded : null,
+        backSpin: isTop ? null : rounded,
+      );
     });
   }
 
@@ -1064,15 +1327,24 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
   }
 
   void _save() {
+    final effectiveOsc = _isCombined ? 0 : _oscFreqPct;
+    final result = (_balls.length <= 1)
+        ? _SingleTrainingConfig(
+            ball: _balls.first,
+            reservoirPct: _reservoir,
+            oscFreqPct: effectiveOsc,
+            oscMinAngle: _oscMin,
+            oscMaxAngle: _oscMax,
+          )
+        : _MultiTrainingConfig(
+            balls: _balls,
+            reservoirPct: _reservoir,
+            oscFreqPct: effectiveOsc,
+            oscMinAngle: _oscMin,
+            oscMaxAngle: _oscMax,
+          );
     Navigator.of(context).pop(
-      _DrillConfig(
-        topSpin: _topSpin,
-        backSpin: _backSpin,
-        reservoirPct: _reservoir,
-        oscFreqPct: _isCombined ? 0 : _oscFreqPct,
-        oscMinAngle: _oscMin,
-        oscMaxAngle: _oscMax,
-      ),
+      result,
     );
   }
 
@@ -1117,21 +1389,29 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
                 ],
               ),
               const SizedBox(height: 12),
-              _SheetStepperField(
-                label: 'TopSpin',
-                value: _topSpin.toStringAsFixed(2),
-                onIncrement: () => _bumpSpin(true, 0.25),
-                onDecrement: () => _bumpSpin(true, -0.25),
-                highlight: widget.highlight,
-              ),
-              const SizedBox(height: 10),
-              _SheetStepperField(
-                label: 'BackSpin',
-                value: _backSpin.toStringAsFixed(2),
-                onIncrement: () => _bumpSpin(false, 0.25),
-                onDecrement: () => _bumpSpin(false, -0.25),
-                highlight: widget.highlight,
-              ),
+              for (var i = 0; i < _balls.length; i++) ...[
+                Text(
+                  'Bola ${i + 1}',
+                  style: theme.textTheme.titleMedium,
+                ),
+                const SizedBox(height: 10),
+                _SheetStepperField(
+                  label: 'TopSpin',
+                  value: _balls[i].topSpin.toStringAsFixed(2),
+                  onIncrement: () => _bumpBallSpin(i, true, 0.25),
+                  onDecrement: () => _bumpBallSpin(i, true, -0.25),
+                  highlight: widget.highlight,
+                ),
+                const SizedBox(height: 10),
+                _SheetStepperField(
+                  label: 'BackSpin',
+                  value: _balls[i].backSpin.toStringAsFixed(2),
+                  onIncrement: () => _bumpBallSpin(i, false, 0.25),
+                  onDecrement: () => _bumpBallSpin(i, false, -0.25),
+                  highlight: widget.highlight,
+                ),
+                const SizedBox(height: 14),
+              ],
               const SizedBox(height: 10),
               _SheetStepperField(
                 label: 'Reservatório (%)',
