@@ -99,6 +99,9 @@ class _TrainingsPageState extends State<TrainingsPage> {
   double seconds = 30;
   bool running = false;
   Timer? _stopTimer;
+  Timer? _timeUiTimer;
+  DateTime? _timeEndsAt;
+  double _timeProgress = 0.0; // 0..1
   RepsProgress _repsProgress = const RepsProgress();
 
   @override
@@ -112,7 +115,40 @@ class _TrainingsPageState extends State<TrainingsPage> {
   void dispose() {
     _repsNotifier.removeListener(_handleRepsProgress);
     _stopTimer?.cancel();
+    _timeUiTimer?.cancel();
     super.dispose();
+  }
+
+  void _stopTimeUi() {
+    _timeUiTimer?.cancel();
+    _timeUiTimer = null;
+    _timeEndsAt = null;
+    _timeProgress = 0.0;
+  }
+
+  void _startTimeUi({
+    required DateTime startedAt,
+    required Duration requested,
+  }) {
+    _timeUiTimer?.cancel();
+    _timeEndsAt = startedAt.add(requested);
+    _timeProgress = 0.0;
+
+    _timeUiTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (!mounted) return;
+      final endsAt = _timeEndsAt;
+      if (endsAt == null) return;
+      final totalMs = requested.inMilliseconds;
+      if (totalMs <= 0) return;
+
+      final remaining = endsAt.difference(DateTime.now());
+      final elapsedMs = (totalMs - remaining.inMilliseconds).clamp(0, totalMs);
+      final next = elapsedMs / totalMs;
+
+      if ((next - _timeProgress).abs() >= 0.01) {
+        setState(() => _timeProgress = next);
+      }
+    });
   }
 
   void _handleRepsProgress() {
@@ -138,8 +174,10 @@ class _TrainingsPageState extends State<TrainingsPage> {
     }
 
     _stopTimer?.cancel();
+    _timeUiTimer?.cancel();
 
     if (!useTime) {
+      _stopTimeUi();
       // Define alvo de repetições no firmware e reseta contagem
       final okTarget = await _cmdBus.send('R$reps;');
       if (!okTarget) {
@@ -164,6 +202,8 @@ class _TrainingsPageState extends State<TrainingsPage> {
 
     if (useTime) {
       final requested = Duration(seconds: seconds.round());
+      _startTimeUi(startedAt: startedAt, requested: requested);
+
       final elapsed = DateTime.now().difference(startedAt);
       final remaining = requested - elapsed;
 
@@ -182,6 +222,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
   Future<void> _stopDrill() async {
     _stopTimer?.cancel();
     _stopTimer = null;
+    _stopTimeUi();
     // Best-effort: com timeout no CommandBus, não fica preso se o BT travar.
     await _cmdBus.send('T0;');
     await _cmdBus.send('H');
@@ -253,6 +294,8 @@ class _TrainingsPageState extends State<TrainingsPage> {
 
     if (useTime) {
       _cmdBus.resetReps();
+    } else {
+      _stopTimeUi();
     }
   }
 
@@ -370,6 +413,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
                   reps: reps,
                   seconds: seconds,
                   running: running,
+                  timeProgress: _timeProgress,
                   highlight: highlight,
                   onModeChanged: _toggleMode,
                   onIncrement: _increment,
@@ -500,6 +544,7 @@ class _ControlCard extends StatelessWidget {
     required this.reps,
     required this.seconds,
     required this.running,
+    required this.timeProgress,
     required this.highlight,
     required this.onModeChanged,
     required this.onIncrement,
@@ -513,6 +558,7 @@ class _ControlCard extends StatelessWidget {
   final int reps;
   final double seconds;
   final bool running;
+  final double timeProgress;
   final Color highlight;
   final ValueChanged<bool> onModeChanged;
   final VoidCallback onIncrement;
@@ -568,23 +614,56 @@ class _ControlCard extends StatelessWidget {
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: running
-                            ? theme.colorScheme.secondary
-                            : highlight,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(52),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(26),
-                        ),
-                        elevation: running ? 0 : 3,
-                      ),
-                      onPressed: () {
-                        onStartPause();
-                      },
-                      child: Text(running ? 'Pausar' : 'Iniciar'),
-                    ),
+                    child: (running && useTime)
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(26),
+                            child: Material(
+                              color: theme.colorScheme.secondary,
+                              child: InkWell(
+                                onTap: onStartPause,
+                                child: SizedBox(
+                                  height: 52,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: FractionallySizedBox(
+                                          widthFactor: timeProgress.clamp(
+                                            0.0,
+                                            1.0,
+                                          ),
+                                          child: Container(color: highlight),
+                                        ),
+                                      ),
+                                      Center(
+                                        child: Text(
+                                          'Pausar',
+                                          style: theme.textTheme.labelLarge
+                                              ?.copyWith(color: Colors.white),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: running
+                                  ? theme.colorScheme.secondary
+                                  : highlight,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size.fromHeight(52),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(26),
+                              ),
+                              elevation: running ? 0 : 3,
+                            ),
+                            onPressed: onStartPause,
+                            child: Text(running ? 'Pausar' : 'Iniciar'),
+                          ),
                   ),
                 ],
               ),
