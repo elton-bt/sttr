@@ -93,19 +93,33 @@ class CommandBus {
     repsProgress.value = const RepsProgress();
   }
 
-  Future<bool> send(String cmd) async {
+  static const Duration _defaultSendTimeout = Duration(seconds: 2);
+
+  Future<bool> send(
+    String cmd, {
+    Duration timeout = _defaultSendTimeout,
+  }) async {
     if (_sender == null || !isConnected) return false;
-    await _sender!(cmd);
-    return true;
+    try {
+      await _sender!(cmd).timeout(timeout);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> sendMany(
     Iterable<String> cmds, {
     Duration gap = const Duration(milliseconds: 30),
+    Duration timeoutPerCommand = _defaultSendTimeout,
   }) async {
     if (_sender == null || !isConnected) return false;
     for (final cmd in cmds) {
-      await _sender!(cmd);
+      try {
+        await _sender!(cmd).timeout(timeoutPerCommand);
+      } catch (_) {
+        return false;
+      }
       if (gap > Duration.zero) {
         await Future.delayed(gap);
       }

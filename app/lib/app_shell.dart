@@ -14,6 +14,8 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _currentIndex = 0;
 
+  late final PageController _pageController;
+
   final _pages = const [
     ControlPage(),
     TrainingsPage(),
@@ -21,13 +23,40 @@ class _AppShellState extends State<AppShell> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _currentIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: _pages),
+      body: PageView(
+        controller: _pageController,
+        onPageChanged: (index) {
+          if (index == _currentIndex) return;
+          setState(() => _currentIndex = index);
+        },
+        children: _pages,
+      ),
       bottomNavigationBar: NavigationBar(
         height: 68,
         selectedIndex: _currentIndex,
-        onDestinationSelected: (index) => setState(() => _currentIndex = index),
+        onDestinationSelected: (index) {
+          if (index == _currentIndex) return;
+          setState(() => _currentIndex = index);
+          _pageController.animateToPage(
+            index,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          );
+        },
         backgroundColor: const Color(0xFF0b1020),
         indicatorColor: const Color(0xFF17c3b2).withOpacity(0.12),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,

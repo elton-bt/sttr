@@ -48,37 +48,38 @@ class TrainingsPage extends StatefulWidget {
   State<TrainingsPage> createState() => _TrainingsPageState();
 }
 
-class _TrainingsPageState extends State<TrainingsPage> {
+class _TrainingsPageState extends State<TrainingsPage>
+    with AutomaticKeepAliveClientMixin {
   final _cmdBus = CommandBus.instance;
   late final ValueNotifier<RepsProgress> _repsNotifier = _cmdBus.repsProgress;
   final Map<String, _DrillConfig> _drills = {
     'Drive': const _DrillConfig(
       // Motores FK-130 são bem fortes: níveis moderados evitam "atravessar" a mesa.
       // Drive: bola mais "reta" (top/back próximos) e sem oscilação por padrão.
-      topSpin: 3.0,
-      backSpin: 3.0,
-      reservoirPct: 20,
+      topSpin: 2.75,
+      backSpin: 2.75,
+      reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 80,
-      oscMaxAngle: 100,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
     ),
     'Loop': const _DrillConfig(
-      // Loop: mais topspin (top > back) e com oscilação leve para variar o alvo.
-      topSpin: 3.75,
-      backSpin: 2.50,
-      reservoirPct: 30,
-      oscFreqPct: 30,
-      oscMinAngle: 70,
-      oscMaxAngle: 110,
+      // Loop: mais topspin (top > back).
+      topSpin: 3.50,
+      backSpin: 2.25,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
     ),
     'Push': const _DrillConfig(
-      // Push: mais backspin (back > top) e variação menor de posição.
-      topSpin: 2.0,
-      backSpin: 3.25,
-      reservoirPct: 20,
-      oscFreqPct: 20,
-      oscMinAngle: 78,
-      oscMaxAngle: 102,
+      // Push: mais backspin (back > top) e menor potência de lançamento.
+      topSpin: 1.75,
+      backSpin: 3.0,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
     ),
 
     // Combinados (por enquanto é só um placeholder de configuração base;
@@ -86,10 +87,10 @@ class _TrainingsPageState extends State<TrainingsPage> {
     'Drive(F)Drive(B)': const _DrillConfig(
       topSpin: 3.0,
       backSpin: 3.0,
-      reservoirPct: 20,
+      reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 80,
-      oscMaxAngle: 100,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
     ),
   };
 
@@ -99,6 +100,9 @@ class _TrainingsPageState extends State<TrainingsPage> {
   double seconds = 30;
   bool running = false;
   Timer? _stopTimer;
+  Timer? _timeUiTimer;
+  DateTime? _timeEndsAt;
+  double _timeProgress = 0.0; // 0..1
   RepsProgress _repsProgress = const RepsProgress();
 
   @override
@@ -112,7 +116,40 @@ class _TrainingsPageState extends State<TrainingsPage> {
   void dispose() {
     _repsNotifier.removeListener(_handleRepsProgress);
     _stopTimer?.cancel();
+    _timeUiTimer?.cancel();
     super.dispose();
+  }
+
+  void _stopTimeUi() {
+    _timeUiTimer?.cancel();
+    _timeUiTimer = null;
+    _timeEndsAt = null;
+    _timeProgress = 0.0;
+  }
+
+  void _startTimeUi({
+    required DateTime startedAt,
+    required Duration requested,
+  }) {
+    _timeUiTimer?.cancel();
+    _timeEndsAt = startedAt.add(requested);
+    _timeProgress = 0.0;
+
+    _timeUiTimer = Timer.periodic(const Duration(milliseconds: 200), (_) {
+      if (!mounted) return;
+      final endsAt = _timeEndsAt;
+      if (endsAt == null) return;
+      final totalMs = requested.inMilliseconds;
+      if (totalMs <= 0) return;
+
+      final remaining = endsAt.difference(DateTime.now());
+      final elapsedMs = (totalMs - remaining.inMilliseconds).clamp(0, totalMs);
+      final next = elapsedMs / totalMs;
+
+      if ((next - _timeProgress).abs() >= 0.01) {
+        setState(() => _timeProgress = next);
+      }
+    });
   }
 
   void _handleRepsProgress() {
@@ -125,11 +162,11 @@ class _TrainingsPageState extends State<TrainingsPage> {
     if (!useTime && progress.done && running) {
       _stopTimer?.cancel();
       setState(() => running = false);
-      _showToast('Treino finalizado por repetições.');
     }
   }
 
   Future<void> _startDrill() async {
+    final startedAt = DateTime.now();
     final drill = _drills[_selectedDrill];
     if (drill == null) return;
     if (!_cmdBus.isConnected) {
@@ -138,10 +175,12 @@ class _TrainingsPageState extends State<TrainingsPage> {
     }
 
     _stopTimer?.cancel();
+    _timeUiTimer?.cancel();
 
     if (!useTime) {
+      _stopTimeUi();
       // Define alvo de repetições no firmware e reseta contagem
-      final okTarget = await _cmdBus.send('R${reps};');
+      final okTarget = await _cmdBus.send('R$reps;');
       if (!okTarget) {
         _showToast('Falha ao preparar contador de bolas.');
         return;
@@ -163,10 +202,18 @@ class _TrainingsPageState extends State<TrainingsPage> {
     await _cmdBus.send(isCombined ? 'T1;' : 'T0;');
 
     if (useTime) {
-      final duration = Duration(seconds: seconds.round());
-      _stopTimer = Timer(duration, () {
-        _stopDrill();
-      });
+      final requested = Duration(seconds: seconds.round());
+      _startTimeUi(startedAt: startedAt, requested: requested);
+
+      final elapsed = DateTime.now().difference(startedAt);
+      final remaining = requested - elapsed;
+
+      if (remaining <= Duration.zero) {
+        // Se demorou demais para preparar/enviar comandos, para imediatamente.
+        scheduleMicrotask(_stopDrill);
+      } else {
+        _stopTimer = Timer(remaining, _stopDrill);
+      }
     }
 
     if (!mounted) return;
@@ -176,6 +223,8 @@ class _TrainingsPageState extends State<TrainingsPage> {
   Future<void> _stopDrill() async {
     _stopTimer?.cancel();
     _stopTimer = null;
+    _stopTimeUi();
+    // Best-effort: com timeout no CommandBus, não fica preso se o BT travar.
     await _cmdBus.send('T0;');
     await _cmdBus.send('H');
     if (mounted) {
@@ -246,13 +295,15 @@ class _TrainingsPageState extends State<TrainingsPage> {
 
     if (useTime) {
       _cmdBus.resetReps();
+    } else {
+      _stopTimeUi();
     }
   }
 
   void _increment() {
     setState(() {
       if (useTime) {
-        seconds = (seconds + 10).clamp(5, 600);
+        seconds = (seconds + 10).clamp(10, 600);
       } else {
         reps = (reps + 1).clamp(1, 500);
       }
@@ -262,7 +313,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
   void _decrement() {
     setState(() {
       if (useTime) {
-        seconds = (seconds - 10).clamp(5, 600);
+        seconds = (seconds - 10).clamp(10, 600);
       } else {
         reps = (reps - 1).clamp(1, 500);
       }
@@ -317,7 +368,11 @@ class _TrainingsPageState extends State<TrainingsPage> {
   }
 
   @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
     final highlight = theme.colorScheme.primary;
 
@@ -363,6 +418,7 @@ class _TrainingsPageState extends State<TrainingsPage> {
                   reps: reps,
                   seconds: seconds,
                   running: running,
+                  timeProgress: _timeProgress,
                   highlight: highlight,
                   onModeChanged: _toggleMode,
                   onIncrement: _increment,
@@ -493,6 +549,7 @@ class _ControlCard extends StatelessWidget {
     required this.reps,
     required this.seconds,
     required this.running,
+    required this.timeProgress,
     required this.highlight,
     required this.onModeChanged,
     required this.onIncrement,
@@ -506,6 +563,7 @@ class _ControlCard extends StatelessWidget {
   final int reps;
   final double seconds;
   final bool running;
+  final double timeProgress;
   final Color highlight;
   final ValueChanged<bool> onModeChanged;
   final VoidCallback onIncrement;
@@ -561,23 +619,56 @@ class _ControlCard extends StatelessWidget {
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: running
-                            ? theme.colorScheme.secondary
-                            : highlight,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(52),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(26),
-                        ),
-                        elevation: running ? 0 : 3,
-                      ),
-                      onPressed: () {
-                        onStartPause();
-                      },
-                      child: Text(running ? 'Pausar' : 'Iniciar'),
-                    ),
+                    child: (running && useTime)
+                        ? ClipRRect(
+                            borderRadius: BorderRadius.circular(26),
+                            child: Material(
+                              color: theme.colorScheme.secondary,
+                              child: InkWell(
+                                onTap: onStartPause,
+                                child: SizedBox(
+                                  height: 52,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: FractionallySizedBox(
+                                          widthFactor: timeProgress.clamp(
+                                            0.0,
+                                            1.0,
+                                          ),
+                                          child: Container(color: highlight),
+                                        ),
+                                      ),
+                                      Center(
+                                        child: Text(
+                                          'Pausar',
+                                          style: theme.textTheme.labelLarge
+                                              ?.copyWith(color: Colors.white),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: running
+                                  ? theme.colorScheme.secondary
+                                  : highlight,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size.fromHeight(52),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(26),
+                              ),
+                              elevation: running ? 0 : 3,
+                            ),
+                            onPressed: onStartPause,
+                            child: Text(running ? 'Pausar' : 'Iniciar'),
+                          ),
                   ),
                 ],
               ),
@@ -813,6 +904,8 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
   late int _oscMin = widget.initial.oscMinAngle;
   late int _oscMax = widget.initial.oscMaxAngle;
 
+  bool get _isCombined => widget.name == 'Drive(F)Drive(B)';
+
   void _bumpSpin(bool isTop, double delta) {
     setState(() {
       final next = ((isTop ? _topSpin : _backSpin) + delta).clamp(0.0, 10.0);
@@ -833,7 +926,7 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
 
   void _bumpOscFreq(int delta) {
     setState(() {
-      _oscFreqPct = (_oscFreqPct + delta).clamp(10, 100);
+      _oscFreqPct = (_oscFreqPct + delta).clamp(0, 100);
     });
   }
 
@@ -861,7 +954,7 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
         topSpin: _topSpin,
         backSpin: _backSpin,
         reservoirPct: _reservoir,
-        oscFreqPct: _oscFreqPct,
+        oscFreqPct: _isCombined ? 0 : _oscFreqPct,
         oscMinAngle: _oscMin,
         oscMaxAngle: _oscMax,
       ),
@@ -932,14 +1025,16 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
                 onDecrement: () => _bumpReservoir(-10),
                 highlight: widget.highlight,
               ),
-              const SizedBox(height: 10),
-              _SheetStepperField(
-                label: 'Oscilação (%)',
-                value: '$_oscFreqPct',
-                onIncrement: () => _bumpOscFreq(10),
-                onDecrement: () => _bumpOscFreq(-10),
-                highlight: widget.highlight,
-              ),
+              if (!_isCombined) ...[
+                const SizedBox(height: 10),
+                _SheetStepperField(
+                  label: 'Oscilação (%)',
+                  value: '$_oscFreqPct',
+                  onIncrement: () => _bumpOscFreq(10),
+                  onDecrement: () => _bumpOscFreq(-10),
+                  highlight: widget.highlight,
+                ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: [
