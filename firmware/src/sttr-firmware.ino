@@ -79,13 +79,72 @@ const int oscilRangeMax = 120;
 const int oscilRangeStep = 2;
 
 // --- Treino combinado: alterna base entre limites do range a cada "bola" detectada
-bool combinedModeEnabled = false;
-bool combinedAtMin = true;
+// Modos (T<modo>;)
+// 0 = off
+// 1 = Drive(F)Drive(B)                 -> F, B, F, B...
+// 2 = Drive(F)Drive(C)                 -> F, C, F, C...
+// 3 = Drive(C)Drive(B)                 -> C, B, C, B...
+// 4 = Drive(F)Drive(C)Drive(B)         -> F, C, B, F, C, B...
+// 5 = Drive(B)Drive(B)Drive(C)         -> B, B, C, B, B, C...
+// 6 = Drive(B)Drive(B)Drive(F)         -> B, B, F, B, B, F...
+// 7 = Drive aleatório                  -> random(min..max) a cada bola
+uint8_t combinedMode = 0;
+uint8_t combinedStepIndex = 0;
 volatile bool combinedPulsePending = false;
 
 // Parser simples para comando T<num>; (habilita/desabilita treino combinado)
 bool readingCombinedMode = false;
 uint16_t combinedAcc = 0;
+
+static uint8_t combinedSeqLen(uint8_t mode) {
+  switch (mode) {
+    case 1:
+    case 2:
+    case 3:
+      return 2;
+    case 4:
+    case 5:
+    case 6:
+      return 3;
+    case 7:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+static int combinedTargetForIndex(uint8_t mode, uint8_t idx, int minA, int maxA) {
+  const int center = 90;
+  switch (mode) {
+    case 1: { // F, B
+      return (idx % 2 == 0) ? minA : maxA;
+    }
+    case 2: { // F, C
+      return (idx % 2 == 0) ? minA : center;
+    }
+    case 3: { // C, B
+      return (idx % 2 == 0) ? center : maxA;
+    }
+    case 4: { // F, C, B
+      if (idx % 3 == 0) return minA;
+      if (idx % 3 == 1) return center;
+      return maxA;
+    }
+    case 5: { // B, B, C
+      if (idx % 3 == 2) return center;
+      return maxA;
+    }
+    case 6: { // B, B, F
+      if (idx % 3 == 2) return minA;
+      return maxA;
+    }
+    case 7: { // random (tratado fora)
+      return center;
+    }
+    default:
+      return center;
+  }
+}
 
 // Debounce de escrita no servo do reservatório
 int ultimoPulsoReservatorio = pulsoReservatorioParado;
@@ -130,6 +189,9 @@ void setup() {
   // Sensor de bola (pushbutton/breakbeam) com pull-up interno
   pinMode(PIN_BOLA, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(PIN_BOLA), handleBallPulse, FALLING);
+
+  // Seed simples para o modo aleatório (Drive aleatório)
+  randomSeed(analogRead(A0));
 
   Serial.println("Adafruit Motor Shield v2 - inicializando");
   if (!AFMS.begin()) {
@@ -180,25 +242,34 @@ void loop() {
   if (BTSerial.available() > 0) {
     comando = BTSerial.read();
 
-    // State machine: comando T<num>; (0/1) pode chegar em vários bytes
+    // State machine: comando T<num>; (0..7) pode chegar em vários bytes
     if (readingCombinedMode) {
       if (comando >= '0' && comando <= '9') {
         const uint16_t next = (uint16_t)(combinedAcc * 10u + (uint16_t)(comando - '0'));
-        combinedAcc = (next > 1u) ? 1u : next;
+        combinedAcc = (next > 7u) ? 7u : next;
         return;
       }
 
       if (comando == ';' || comando == '\n' || comando == '\r' || comando == ' ') {
-        combinedModeEnabled = combinedAcc > 0;
-        combinedAtMin = true;
+        combinedMode = (uint8_t)combinedAcc;
+        combinedStepIndex = 0;
         noInterrupts();
         combinedPulsePending = false;
         interrupts();
 
-        if (combinedModeEnabled) {
-          // Ao habilitar, já posiciona no limite mínimo do range.
+        if (combinedMode > 0) {
+          // Ao habilitar, posiciona na 1ª posição do padrão (primeira bola sai daqui).
           oscilando = false;
-          anguloAtual = ajustarAngulo(oscilMinGraus);
+          const int minA = oscilMinGraus;
+          const int maxA = oscilMaxGraus;
+          int target;
+          if (combinedMode == 7) {
+            target = (minA <= maxA) ? (int)random(minA, maxA + 1) : 90;
+          } else {
+            target = combinedTargetForIndex(combinedMode, 0, minA, maxA);
+          }
+          anguloAtual = ajustarAngulo(target);
+          anguloFiltro = (float)anguloAtual;
           escreverBase(anguloAtual);
           enviarAnguloBase();
         }
@@ -209,14 +280,23 @@ void loop() {
       }
 
       // Se veio algo inesperado, apenas finaliza e segue fluxo normal.
-      combinedModeEnabled = combinedAcc > 0;
-      combinedAtMin = true;
+      combinedMode = (uint8_t)combinedAcc;
+      combinedStepIndex = 0;
       noInterrupts();
       combinedPulsePending = false;
       interrupts();
-      if (combinedModeEnabled) {
+      if (combinedMode > 0) {
         oscilando = false;
-        anguloAtual = ajustarAngulo(oscilMinGraus);
+        const int minA = oscilMinGraus;
+        const int maxA = oscilMaxGraus;
+        int target;
+        if (combinedMode == 7) {
+          target = (minA <= maxA) ? (int)random(minA, maxA + 1) : 90;
+        } else {
+          target = combinedTargetForIndex(combinedMode, 0, minA, maxA);
+        }
+        anguloAtual = ajustarAngulo(target);
+        anguloFiltro = (float)anguloAtual;
         escreverBase(anguloAtual);
         enviarAnguloBase();
       }
@@ -359,7 +439,8 @@ void loop() {
       case 'H':
         pararMotores();
         desligarServos();
-        combinedModeEnabled = false;
+        combinedMode = 0;
+        combinedStepIndex = 0;
         noInterrupts();
         combinedPulsePending = false;
         interrupts();
@@ -541,14 +622,28 @@ void loop() {
   }
   interrupts();
 
-  if (combinedModeEnabled && shouldToggle) {
+  if (combinedMode > 0 && shouldToggle) {
     // Garante que a oscilação não tome controle do servo.
     oscilando = false;
 
-    const int target = combinedAtMin ? oscilMaxGraus : oscilMinGraus;
-    combinedAtMin = !combinedAtMin;
+    const int minA = oscilMinGraus;
+    const int maxA = oscilMaxGraus;
+
+    const uint8_t len = combinedSeqLen(combinedMode);
+    int target;
+    if (combinedMode == 7) {
+      // random(min..max) a cada bola
+      target = (minA <= maxA) ? (int)random(minA, maxA + 1) : 90;
+    } else {
+      // Próximo passo do padrão
+      uint8_t nextIndex = combinedStepIndex + 1;
+      if (len > 0) nextIndex = (uint8_t)(nextIndex % len);
+      combinedStepIndex = nextIndex;
+      target = combinedTargetForIndex(combinedMode, combinedStepIndex, minA, maxA);
+    }
 
     anguloAtual = ajustarAngulo(target);
+    anguloFiltro = (float)anguloAtual;
     escreverBase(anguloAtual);
     enviarAnguloBase();
   }
@@ -574,7 +669,8 @@ void loop() {
     interrupts();
     pararMotores();
     desligarServos();
-    combinedModeEnabled = false;
+    combinedMode = 0;
+    combinedStepIndex = 0;
     noInterrupts();
     combinedPulsePending = false;
     interrupts();
