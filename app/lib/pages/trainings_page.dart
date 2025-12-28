@@ -5,6 +5,18 @@ import 'package:flutter/material.dart';
 import '../services/command_bus.dart';
 import '../widgets/app_icon.dart';
 
+const Map<String, int> _combinedModeByName = {
+  'Drive(F)Drive(B)': 1,
+  'Drive(F)Drive(C)': 2,
+  'Drive(C)Drive(B)': 3,
+  'Drive(F)Drive(C)Drive(B)': 4,
+  'Drive(B)Drive(B)Drive(C)': 5,
+  'Drive(B)Drive(B)Drive(F)': 6,
+  'Drive aleatório': 7,
+};
+
+bool _isCombinedDrillName(String name) => _combinedModeByName.containsKey(name);
+
 class _DrillConfig {
   const _DrillConfig({
     required this.topSpin,
@@ -18,7 +30,7 @@ class _DrillConfig {
   final double topSpin;
   final double backSpin;
   final int reservoirPct; // 0-100%
-  final int oscFreqPct; // 10-100%
+  final int oscFreqPct; // 0-100%
   final int oscMinAngle;
   final int oscMaxAngle;
 
@@ -85,8 +97,57 @@ class _TrainingsPageState extends State<TrainingsPage>
     // Combinados (por enquanto é só um placeholder de configuração base;
     // a lógica específica será implementada depois.)
     'Drive(F)Drive(B)': const _DrillConfig(
-      topSpin: 3.0,
-      backSpin: 3.0,
+      topSpin: 2.75,
+      backSpin: 2.75,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+
+    'Drive(F)Drive(C)': const _DrillConfig(
+      topSpin: 2.75,
+      backSpin: 2.75,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(C)Drive(B)': const _DrillConfig(
+      topSpin: 2.75,
+      backSpin: 2.75,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(F)Drive(C)Drive(B)': const _DrillConfig(
+      topSpin: 2.75,
+      backSpin: 2.75,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(B)Drive(B)Drive(C)': const _DrillConfig(
+      topSpin: 2.75,
+      backSpin: 2.75,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive(B)Drive(B)Drive(F)': const _DrillConfig(
+      topSpin: 2.75,
+      backSpin: 2.75,
+      reservoirPct: 10,
+      oscFreqPct: 0,
+      oscMinAngle: 75,
+      oscMaxAngle: 105,
+    ),
+    'Drive aleatório': const _DrillConfig(
+      topSpin: 2.75,
+      backSpin: 2.75,
       reservoirPct: 10,
       oscFreqPct: 0,
       oscMinAngle: 75,
@@ -197,9 +258,9 @@ class _TrainingsPageState extends State<TrainingsPage>
       return;
     }
 
-    // Treino combinado: habilita/desabilita no firmware.
-    final isCombined = _selectedDrill == 'Drive(F)Drive(B)';
-    await _cmdBus.send(isCombined ? 'T1;' : 'T0;');
+    // Treino combinado: seleciona o modo/padrão no firmware.
+    final combinedMode = _combinedModeByName[_selectedDrill] ?? 0;
+    await _cmdBus.send('T$combinedMode;');
 
     if (useTime) {
       final requested = Duration(seconds: seconds.round());
@@ -480,6 +541,60 @@ class _TrainingsPageState extends State<TrainingsPage>
                           onTap: () => _selectDrill('Drive(F)Drive(B)'),
                           onLongPress: () =>
                               _openDrillEditor('Drive(F)Drive(B)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Drive(F)Drive(C)',
+                          selected: _selectedDrill == 'Drive(F)Drive(C)',
+                          onTap: () => _selectDrill('Drive(F)Drive(C)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Drive(F)Drive(C)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Drive(C)Drive(B)',
+                          selected: _selectedDrill == 'Drive(C)Drive(B)',
+                          onTap: () => _selectDrill('Drive(C)Drive(B)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Drive(C)Drive(B)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Drive(F)Drive(C)Drive(B)',
+                          selected:
+                              _selectedDrill == 'Drive(F)Drive(C)Drive(B)',
+                          onTap: () =>
+                              _selectDrill('Drive(F)Drive(C)Drive(B)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Drive(F)Drive(C)Drive(B)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Drive(B)Drive(B)Drive(C)',
+                          selected:
+                              _selectedDrill == 'Drive(B)Drive(B)Drive(C)',
+                          onTap: () =>
+                              _selectDrill('Drive(B)Drive(B)Drive(C)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Drive(B)Drive(B)Drive(C)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Drive(B)Drive(B)Drive(F)',
+                          selected:
+                              _selectedDrill == 'Drive(B)Drive(B)Drive(F)',
+                          onTap: () =>
+                              _selectDrill('Drive(B)Drive(B)Drive(F)'),
+                          onLongPress: () =>
+                              _openDrillEditor('Drive(B)Drive(B)Drive(F)'),
+                        ),
+                        const SizedBox(height: 10),
+                        _DrillTile(
+                          title: 'Drive aleatório',
+                          selected: _selectedDrill == 'Drive aleatório',
+                          onTap: () => _selectDrill('Drive aleatório'),
+                          onLongPress: () =>
+                              _openDrillEditor('Drive aleatório'),
                         ),
                       ],
                     ),
@@ -904,7 +1019,7 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
   late int _oscMin = widget.initial.oscMinAngle;
   late int _oscMax = widget.initial.oscMaxAngle;
 
-  bool get _isCombined => widget.name == 'Drive(F)Drive(B)';
+  bool get _isCombined => _isCombinedDrillName(widget.name);
 
   void _bumpSpin(bool isTop, double delta) {
     setState(() {
