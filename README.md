@@ -61,7 +61,6 @@ Este repositório é um monorepo para manter firmware, app e protocolo versionad
 
 - `app/` — Aplicativo Flutter (controller)
 - `firmware/` — Firmware PlatformIO (Arduino Uno + Motor Shield v2)
-- `protocol/` — Especificação de comandos/telemetria entre app e firmware
 - `docs/` — Notas e assets do projeto
 
 ## Requisitos
