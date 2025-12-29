@@ -34,14 +34,28 @@ Este repositório é um monorepo para manter firmware, app e protocolo versionad
 
 ## Screenshots
 
-> Coloque as imagens em `docs/images/` com estes nomes (ex.: screenshots anexadas na conversa):
->
-> - `docs/images/control.png`
-> - `docs/images/trainings.png`
-> - `docs/images/edit_drill.png`
-> - `docs/images/info.png`
-
-![Editar treino](docs/images/edit_drill.png)
+<table>
+  <tr>
+    <td align="center">
+      <strong>Home (Controle)</strong><br/>
+      <img src="docs/images/control.png" width="220" alt="Tela Home/Controle"/>
+    </td>
+    <td align="center">
+      <strong>Treinos</strong><br/>
+      <img src="docs/images/trainings.png" width="220" alt="Tela de Treinos"/>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <strong>Editar treino</strong><br/>
+      <img src="docs/images/edit_drill.png" width="220" alt="Editor de treino"/>
+    </td>
+    <td align="center">
+      <strong>Info</strong><br/>
+      <img src="docs/images/info.png" width="220" alt="Tela de Info"/>
+    </td>
+  </tr>
+</table>
 
 ## Estrutura do repositório
 
