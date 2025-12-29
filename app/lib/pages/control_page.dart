@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/command_bus.dart';
 import '../services/log_store.dart';
@@ -20,6 +21,12 @@ class _ControlPageState extends State<ControlPage>
     with AutomaticKeepAliveClientMixin {
   final FlutterBluetoothSerial _bluetooth = FlutterBluetoothSerial.instance;
   BluetoothConnection? _connection;
+
+  static const String _prefsLastBtDeviceAddress = 'sttr.last_bt_device_address';
+  static const String _prefsAutoReconnect = 'sttr.auto_reconnect';
+
+  // Evita múltiplas tentativas automáticas no startup.
+  bool _autoConnectAttempted = false;
 
   BluetoothState _adapterState = BluetoothState.UNKNOWN;
   List<BluetoothDevice> _bondedDevices = <BluetoothDevice>[];
@@ -103,6 +110,13 @@ class _ControlPageState extends State<ControlPage>
       // Se o BT desligar, derruba conexão local e limpa status
       if (state == BluetoothState.STATE_OFF) {
         _disconnect();
+        return;
+      }
+
+      // Se o BT foi ligado e o usuário deixou auto-reconectar ativado,
+      // tenta conectar automaticamente ao device previamente selecionado.
+      if (state == BluetoothState.STATE_ON) {
+        _maybeAutoConnect();
       }
     });
   }
@@ -134,30 +148,99 @@ class _ControlPageState extends State<ControlPage>
     try {
       final state = await _bluetooth.state;
       final devices = await _bluetooth.getBondedDevices();
+      final prefs = await SharedPreferences.getInstance();
+      final lastAddress = prefs.getString(_prefsLastBtDeviceAddress);
+      final savedAutoReconnect = prefs.getBool(_prefsAutoReconnect);
+
+      BluetoothDevice? selected;
+      if (lastAddress != null && lastAddress.isNotEmpty) {
+        selected = devices
+            .where((d) => d.address == lastAddress)
+            .cast<BluetoothDevice?>()
+            .firstOrNull;
+      }
+      selected ??= devices.isNotEmpty ? devices.first : null;
 
       if (!mounted) return;
       setState(() {
         _adapterState = state;
         _bondedDevices = devices;
-        _selectedDevice = devices.isNotEmpty ? devices.first : null;
+        _selectedDevice = selected;
+        _autoReconnect = savedAutoReconnect ?? _autoReconnect;
       });
+
+      // Mantém preferências coerentes (se o device salvo não existir mais).
+      await _persistSelectedDevice(selected);
+
+      // Persiste o toggle se ainda não houver valor salvo.
+      if (savedAutoReconnect == null) {
+        await _persistAutoReconnect(_autoReconnect);
+      }
+
+      // Auto-conectar no startup, respeitando o toggle.
+      _maybeAutoConnect();
     } catch (e) {
       _appendLog('Falha ao inicializar Bluetooth: $e');
     }
+  }
+
+  void _maybeAutoConnect() {
+    if (_autoConnectAttempted) return;
+    if (!_autoReconnect) return;
+    if (_selectedDevice == null) return;
+    if (_isConnected || _isConnecting) return;
+    if (_adapterState == BluetoothState.STATE_OFF) return;
+
+    _autoConnectAttempted = true;
+    scheduleMicrotask(_connect);
+  }
+
+  Future<void> _persistSelectedDevice(BluetoothDevice? device) async {
+    final prefs = await SharedPreferences.getInstance();
+    final address = device?.address;
+    if (address == null || address.isEmpty) {
+      await prefs.remove(_prefsLastBtDeviceAddress);
+      return;
+    }
+    await prefs.setString(_prefsLastBtDeviceAddress, address);
+  }
+
+  Future<void> _persistAutoReconnect(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefsAutoReconnect, value);
+  }
+
+  Future<void> _setAutoReconnect(bool value) async {
+    if (!mounted) return;
+    setState(() => _autoReconnect = value);
+    await _persistAutoReconnect(value);
+  }
+
+  Future<void> _setSelectedDevice(BluetoothDevice? device) async {
+    if (!mounted) return;
+    setState(() => _selectedDevice = device);
+    await _persistSelectedDevice(device);
   }
 
   Future<void> _refreshBonded() async {
     try {
       final devices = await _bluetooth.getBondedDevices();
       if (!mounted) return;
+      BluetoothDevice? nextSelected;
       setState(() {
         _bondedDevices = devices;
         if (devices
             .where((d) => d.address == _selectedDevice?.address)
             .isEmpty) {
-          _selectedDevice = devices.isNotEmpty ? devices.first : null;
+          nextSelected = devices.isNotEmpty ? devices.first : null;
+          _selectedDevice = nextSelected;
         }
       });
+
+      // Se a seleção atual ficou inválida e foi trocada, persiste.
+      if (nextSelected != null || devices.isEmpty) {
+        await _persistSelectedDevice(_selectedDevice);
+      }
     } catch (e) {
       _appendLog('Falha ao atualizar pareados: $e');
     }
@@ -570,7 +653,7 @@ class _ControlPageState extends State<ControlPage>
                 const Spacer(),
                 Switch(
                   value: _autoReconnect,
-                  onChanged: (v) => setState(() => _autoReconnect = v),
+                  onChanged: _setAutoReconnect,
                   activeThumbColor: const Color(0xFFff9f1c),
                 ),
                 const Text('Auto-reconectar'),
@@ -601,8 +684,7 @@ class _ControlPageState extends State<ControlPage>
                           ),
                         )
                         .toList(),
-                    onChanged: (device) =>
-                        setState(() => _selectedDevice = device),
+                    onChanged: _setSelectedDevice,
                   ),
                 ),
                 ElevatedButton.icon(
