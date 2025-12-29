@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/command_bus.dart';
 import '../widgets/app_icon.dart';
@@ -29,6 +31,13 @@ const Map<String, int> _combinedModeByName = {
 };
 
 bool _isCombinedDrillName(String name) => _combinedModeByName.containsKey(name);
+
+const String _trainingPrefsKeyPrefix = 'sttr.training.';
+const int _trainingPrefsSchemaVersion = 1;
+
+String _trainingPrefsKeyForName(String name) {
+  return '$_trainingPrefsKeyPrefix${Uri.encodeComponent(name)}';
+}
 
 class _BallConfig {
   const _BallConfig({required this.topSpin, required this.backSpin});
@@ -157,9 +166,18 @@ class _TrainingsPageState extends State<TrainingsPage>
     with AutomaticKeepAliveClientMixin {
   final _cmdBus = CommandBus.instance;
   late final ValueNotifier<RepsProgress> _repsNotifier = _cmdBus.repsProgress;
-  static const _BallConfig _driveBall = _BallConfig(topSpin: 2.75, backSpin: 2.75);
-  static const _BallConfig _loopBall = _BallConfig(topSpin: 3.50, backSpin: 2.25);
-  static const _BallConfig _pushBall = _BallConfig(topSpin: 1.75, backSpin: 3.00);
+  static const _BallConfig _driveBall = _BallConfig(
+    topSpin: 2.75,
+    backSpin: 2.75,
+  );
+  static const _BallConfig _loopBall = _BallConfig(
+    topSpin: 3.50,
+    backSpin: 2.25,
+  );
+  static const _BallConfig _pushBall = _BallConfig(
+    topSpin: 1.75,
+    backSpin: 3.00,
+  );
 
   final Map<String, _TrainingConfig> _drills = {
     'Drive': const _SingleTrainingConfig(
@@ -312,11 +330,165 @@ class _TrainingsPageState extends State<TrainingsPage>
   double _timeProgress = 0.0; // 0..1
   RepsProgress _repsProgress = const RepsProgress();
 
+  Future<void> _loadPersistedTrainingOverrides() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final updates = <String, _TrainingConfig>{};
+    for (final name in _drills.keys) {
+      final raw = prefs.getString(_trainingPrefsKeyForName(name));
+      if (raw == null || raw.isEmpty) continue;
+      final decoded = _trainingConfigFromJsonString(raw);
+      if (decoded != null) updates[name] = decoded;
+    }
+
+    if (!mounted || updates.isEmpty) return;
+    setState(() {
+      updates.forEach((name, cfg) {
+        _drills[name] = cfg;
+      });
+    });
+  }
+
+  Future<void> _persistTrainingOverride(
+    String name,
+    _TrainingConfig cfg,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    final payload = jsonEncode(_trainingConfigToJson(cfg));
+    await prefs.setString(_trainingPrefsKeyForName(name), payload);
+  }
+
+  Map<String, Object?> _trainingConfigToJson(_TrainingConfig cfg) {
+    return {
+      'v': _trainingPrefsSchemaVersion,
+      'reservoirPct': cfg.reservoirPct,
+      'oscFreqPct': cfg.oscFreqPct,
+      'oscMinAngle': cfg.oscMinAngle,
+      'oscMaxAngle': cfg.oscMaxAngle,
+      'balls': [
+        for (final b in cfg.balls)
+          {'topSpin': b.topSpin, 'backSpin': b.backSpin},
+      ],
+    };
+  }
+
+  _TrainingConfig? _trainingConfigFromJsonString(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      return _trainingConfigFromJsonMap(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  int _asInt(
+    Object? v, {
+    required int min,
+    required int max,
+    required int fallback,
+  }) {
+    final n = (v is num) ? v.toInt() : int.tryParse(v?.toString() ?? '');
+    if (n == null) return fallback;
+    return n.clamp(min, max);
+  }
+
+  double _asDouble(
+    Object? v, {
+    required double min,
+    required double max,
+    required double fallback,
+  }) {
+    final n = (v is num) ? v.toDouble() : double.tryParse(v?.toString() ?? '');
+    if (n == null || n.isNaN) return fallback;
+    return n.clamp(min, max);
+  }
+
+  double _roundToStep(double v, double step) {
+    if (step <= 0) return v;
+    return (v / step).round() * step;
+  }
+
+  _TrainingConfig? _trainingConfigFromJsonMap(Map decoded) {
+    final v = decoded['v'];
+    if (v is num && v.toInt() != _trainingPrefsSchemaVersion) {
+      // Schema desconhecido: ignora.
+      return null;
+    }
+
+    final reservoirPct = _asInt(
+      decoded['reservoirPct'],
+      min: 0,
+      max: 100,
+      fallback: 10,
+    );
+    final oscFreqPct = _asInt(
+      decoded['oscFreqPct'],
+      min: 0,
+      max: 100,
+      fallback: 0,
+    );
+    var oscMinAngle = _asInt(
+      decoded['oscMinAngle'],
+      min: 60,
+      max: 116,
+      fallback: 75,
+    );
+    var oscMaxAngle = _asInt(
+      decoded['oscMaxAngle'],
+      min: 64,
+      max: 120,
+      fallback: 105,
+    );
+    if (oscMaxAngle < oscMinAngle + 4) {
+      oscMaxAngle = (oscMinAngle + 4).clamp(64, 120);
+    }
+
+    final ballsRaw = decoded['balls'];
+    if (ballsRaw is! List || ballsRaw.isEmpty) return null;
+
+    final balls = <_BallConfig>[];
+    for (final item in ballsRaw) {
+      if (item is! Map) continue;
+      final top = _roundToStep(
+        _asDouble(item['topSpin'], min: 0.0, max: 10.0, fallback: 0.0),
+        0.25,
+      );
+      final back = _roundToStep(
+        _asDouble(item['backSpin'], min: 0.0, max: 10.0, fallback: 0.0),
+        0.25,
+      );
+      balls.add(_BallConfig(topSpin: top, backSpin: back));
+      if (balls.length >= 3) break;
+    }
+
+    if (balls.isEmpty) return null;
+
+    if (balls.length <= 1) {
+      return _SingleTrainingConfig(
+        ball: balls.first,
+        reservoirPct: reservoirPct,
+        oscFreqPct: oscFreqPct,
+        oscMinAngle: oscMinAngle,
+        oscMaxAngle: oscMaxAngle,
+      );
+    }
+
+    return _MultiTrainingConfig(
+      balls: balls,
+      reservoirPct: reservoirPct,
+      oscFreqPct: oscFreqPct,
+      oscMinAngle: oscMinAngle,
+      oscMaxAngle: oscMaxAngle,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     _repsProgress = _repsNotifier.value;
     _repsNotifier.addListener(_handleRepsProgress);
+    _loadPersistedTrainingOverrides();
   }
 
   @override
@@ -498,19 +670,21 @@ class _TrainingsPageState extends State<TrainingsPage>
       spinCmds.addAll(List.filled(topSteps, 'A'));
       spinCmds.addAll(List.filled(backSteps, 'Z'));
       // Primeiro spin, depois periféricos (mantém comportamento atual)
-      final sent = await _cmdBus.sendMany(
-        [...spinCmds, ...cmds, uCmd],
-        gap: const Duration(milliseconds: 40),
-      );
+      final sent = await _cmdBus.sendMany([
+        ...spinCmds,
+        ...cmds,
+        uCmd,
+      ], gap: const Duration(milliseconds: 40));
       return sent;
     }
 
     // Multi-bola: envia periféricos e, por último, a sequência V (spin por bola).
     final v = _buildSpinSequenceCommand(cfg.balls);
-    final sent = await _cmdBus.sendMany(
-      [...cmds, uCmd, v],
-      gap: const Duration(milliseconds: 40),
-    );
+    final sent = await _cmdBus.sendMany([
+      ...cmds,
+      uCmd,
+      v,
+    ], gap: const Duration(milliseconds: 40));
     return sent;
   }
 
@@ -623,6 +797,7 @@ class _TrainingsPageState extends State<TrainingsPage>
       setState(() {
         _drills[name] = updated;
       });
+      await _persistTrainingOverride(name, updated);
     }
   }
 
@@ -761,8 +936,7 @@ class _TrainingsPageState extends State<TrainingsPage>
                           title: 'Drive(F)Drive(C)Drive(B)',
                           selected:
                               _selectedDrill == 'Drive(F)Drive(C)Drive(B)',
-                          onTap: () =>
-                              _selectDrill('Drive(F)Drive(C)Drive(B)'),
+                          onTap: () => _selectDrill('Drive(F)Drive(C)Drive(B)'),
                           onLongPress: () =>
                               _openDrillEditor('Drive(F)Drive(C)Drive(B)'),
                         ),
@@ -771,8 +945,7 @@ class _TrainingsPageState extends State<TrainingsPage>
                           title: 'Drive(B)Drive(B)Drive(C)',
                           selected:
                               _selectedDrill == 'Drive(B)Drive(B)Drive(C)',
-                          onTap: () =>
-                              _selectDrill('Drive(B)Drive(B)Drive(C)'),
+                          onTap: () => _selectDrill('Drive(B)Drive(B)Drive(C)'),
                           onLongPress: () =>
                               _openDrillEditor('Drive(B)Drive(B)Drive(C)'),
                         ),
@@ -781,8 +954,7 @@ class _TrainingsPageState extends State<TrainingsPage>
                           title: 'Drive(B)Drive(B)Drive(F)',
                           selected:
                               _selectedDrill == 'Drive(B)Drive(B)Drive(F)',
-                          onTap: () =>
-                              _selectDrill('Drive(B)Drive(B)Drive(F)'),
+                          onTap: () => _selectDrill('Drive(B)Drive(B)Drive(F)'),
                           onLongPress: () =>
                               _openDrillEditor('Drive(B)Drive(B)Drive(F)'),
                         ),
@@ -808,24 +980,21 @@ class _TrainingsPageState extends State<TrainingsPage>
                           title: 'Push(B)Loop(B)',
                           selected: _selectedDrill == 'Push(B)Loop(B)',
                           onTap: () => _selectDrill('Push(B)Loop(B)'),
-                          onLongPress: () =>
-                              _openDrillEditor('Push(B)Loop(B)'),
+                          onLongPress: () => _openDrillEditor('Push(B)Loop(B)'),
                         ),
                         const SizedBox(height: 10),
                         _DrillTile(
                           title: 'Push(B)Loop(F)',
                           selected: _selectedDrill == 'Push(B)Loop(F)',
                           onTap: () => _selectDrill('Push(B)Loop(F)'),
-                          onLongPress: () =>
-                              _openDrillEditor('Push(B)Loop(F)'),
+                          onLongPress: () => _openDrillEditor('Push(B)Loop(F)'),
                         ),
                         const SizedBox(height: 10),
                         _DrillTile(
                           title: 'Push(F)Loop(B)',
                           selected: _selectedDrill == 'Push(F)Loop(B)',
                           onTap: () => _selectDrill('Push(F)Loop(B)'),
-                          onLongPress: () =>
-                              _openDrillEditor('Push(F)Loop(B)'),
+                          onLongPress: () => _openDrillEditor('Push(F)Loop(B)'),
                         ),
                         const SizedBox(height: 10),
                         _DrillTile(
@@ -1343,9 +1512,7 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
             oscMinAngle: _oscMin,
             oscMaxAngle: _oscMax,
           );
-    Navigator.of(context).pop(
-      result,
-    );
+    Navigator.of(context).pop(result);
   }
 
   @override
@@ -1390,10 +1557,7 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
               ),
               const SizedBox(height: 12),
               for (var i = 0; i < _balls.length; i++) ...[
-                Text(
-                  'Bola ${i + 1}',
-                  style: theme.textTheme.titleMedium,
-                ),
+                Text('Bola ${i + 1}', style: theme.textTheme.titleMedium),
                 const SizedBox(height: 10),
                 _SheetStepperField(
                   label: 'TopSpin',
