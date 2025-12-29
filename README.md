@@ -6,6 +6,43 @@ Projeto de um robô lançador de bolas de tênis de mesa (Table Tennis Robot) co
 
 Este repositório é um monorepo para manter firmware, app e protocolo versionados em conjunto.
 
+## Links rápidos
+
+- Manual de uso (App + Firmware): **[docs/manual.md](docs/manual.md)**
+- App (dev + releases): [app/README.md](app/README.md)
+- Firmware (fonte): [firmware/src/sttr-firmware.ino](firmware/src/sttr-firmware.ino)
+
+## Principais funcionalidades
+
+### App (Flutter)
+
+- Conexão Bluetooth clássico com dispositivos pareados.
+- Controles em tempo real: TopSpin, BackSpin, Reservatório, Ângulo da base e Oscilação.
+- Treinos:
+	- Básicos (Drive/Loop/Push)
+	- Combinados (padrões F/C/B) e modo aleatório
+	- Encerramento por repetições (contagem de bolas) ou por tempo
+	- Editor de treino com **persistência local** das preferências do usuário
+
+### Firmware (Arduino/PlatformIO)
+
+- Parser de comandos via Bluetooth serial.
+- Controle de motores (TopSpin/BackSpin) com escala 0.00–10.00 (passo 0.25).
+- Controle de servos: base (ângulo/oscilação) e reservatório.
+- Treino combinado (modo `T<num>;`) alternando a base a cada bola detectada.
+- Telemetria em tempo real (níveis, ângulo, reservatório, oscilação, contagem de bolas).
+
+## Screenshots
+
+> Coloque as imagens em `docs/images/` com estes nomes (ex.: screenshots anexadas na conversa):
+>
+> - `docs/images/control.png`
+> - `docs/images/trainings.png`
+> - `docs/images/edit_drill.png`
+> - `docs/images/info.png`
+
+![Editar treino](docs/images/edit_drill.png)
+
 ## Estrutura do repositório
 
 - `app/` — Aplicativo Flutter (controller)
