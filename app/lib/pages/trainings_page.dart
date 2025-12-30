@@ -175,8 +175,8 @@ class _TrainingsPageState extends State<TrainingsPage>
     backSpin: 2.25,
   );
   static const _BallConfig _pushBall = _BallConfig(
-    topSpin: 1.75,
-    backSpin: 3.00,
+    topSpin: 1.00,
+    backSpin: 2.50,
   );
 
   final Map<String, _TrainingConfig> _drills = {
@@ -559,14 +559,22 @@ class _TrainingsPageState extends State<TrainingsPage>
     if (!useTime) {
       _stopTimeUi();
       // Define alvo de repetições no firmware e reseta contagem
-      final okTarget = await _cmdBus.send('R$reps;');
+      // Envia 2x para aumentar robustez (SoftwareSerial pode perder frames).
+      final okTarget = await _cmdBus.sendMany([
+        'R$reps;',
+        'R$reps;',
+      ], gap: const Duration(milliseconds: 60));
       if (!okTarget) {
         _showToast('Falha ao preparar contador de bolas.');
         return;
       }
       _cmdBus.setRepsTarget(reps);
     } else {
-      await _cmdBus.send('R0;');
+      // Envia 2x pelo mesmo motivo.
+      await _cmdBus.sendMany(const [
+        'R0;',
+        'R0;',
+      ], gap: const Duration(milliseconds: 60));
       _cmdBus.resetReps();
     }
 
@@ -578,7 +586,11 @@ class _TrainingsPageState extends State<TrainingsPage>
 
     // Treino combinado: seleciona o modo/padrão no firmware.
     final combinedMode = _combinedModeByName[_selectedDrill] ?? 0;
-    await _cmdBus.send('T$combinedMode;');
+    // Envia 2x para reduzir chance de perder o frame.
+    await _cmdBus.sendMany([
+      'T$combinedMode;',
+      'T$combinedMode;',
+    ], gap: const Duration(milliseconds: 60));
 
     if (useTime) {
       final requested = Duration(seconds: seconds.round());
@@ -604,8 +616,16 @@ class _TrainingsPageState extends State<TrainingsPage>
     _stopTimer = null;
     _stopTimeUi();
     // Best-effort: com timeout no CommandBus, não fica preso se o BT travar.
-    await _cmdBus.send('T0;');
-    await _cmdBus.send('H');
+    // Envia redundante (idempotente) para aumentar chance de parar mesmo
+    // quando o link estiver instável.
+    await _cmdBus.sendMany(const [
+      'T0;',
+      'T0;',
+    ], gap: const Duration(milliseconds: 40));
+    await _cmdBus.sendMany(const [
+      'H',
+      'H',
+    ], gap: const Duration(milliseconds: 60));
     if (mounted) {
       setState(() => running = false);
     }
@@ -613,7 +633,12 @@ class _TrainingsPageState extends State<TrainingsPage>
 
   Future<bool> _applyTrainingConfig(String name, _TrainingConfig cfg) async {
     // Garante estado conhecido
-    final stopped = await _cmdBus.send('H');
+    // Envia 2x (idempotente) para reduzir chance de os comandos toggles
+    // (E/K) ficarem invertidos caso um único 'H' seja perdido.
+    final stopped = await _cmdBus.sendMany(const [
+      'H',
+      'H',
+    ], gap: const Duration(milliseconds: 60));
     if (!stopped) return false;
 
     final isCombined = _isCombinedDrillName(name);
@@ -662,16 +687,15 @@ class _TrainingsPageState extends State<TrainingsPage>
     }
 
     if (!isMulti) {
-      // TopSpin / BackSpin (0.25 por passo)
-      final ball = cfg.balls.first;
-      final topSteps = (ball.topSpin / 0.25).round().clamp(0, 40);
-      final backSteps = (ball.backSpin / 0.25).round().clamp(0, 40);
-      final spinCmds = <String>[];
-      spinCmds.addAll(List.filled(topSteps, 'A'));
-      spinCmds.addAll(List.filled(backSteps, 'Z'));
-      // Primeiro spin, depois periféricos (mantém comportamento atual)
+      // IMPORTANTE: não use comandos incrementais (A/Z) aqui.
+      // Eles geram muitos bytes + muita telemetria de volta do firmware e,
+      // em algumas condições, isso pode causar perda de comandos no BT.
+      // O comando V...; aplica o nível absoluto imediatamente no firmware.
+      final v = _buildSpinSequenceCommand(cfg.balls);
+
+      // Primeiro spin (V), depois periféricos (mantém comportamento atual).
       final sent = await _cmdBus.sendMany([
-        ...spinCmds,
+        v,
         ...cmds,
         uCmd,
       ], gap: const Duration(milliseconds: 40));
@@ -1518,118 +1542,138 @@ class _DrillConfigSheetState extends State<_DrillConfigSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final maxSheetHeight = MediaQuery.of(context).size.height * 0.85;
 
     return SafeArea(
-      child: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFF0d1422),
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white30,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Text(
-                    'Editar ${widget.name}',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, color: Colors.white70),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              for (var i = 0; i < _balls.length; i++) ...[
-                Text('Bola ${i + 1}', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 10),
-                _SheetStepperField(
-                  label: 'TopSpin',
-                  value: _balls[i].topSpin.toStringAsFixed(2),
-                  onIncrement: () => _bumpBallSpin(i, true, 0.25),
-                  onDecrement: () => _bumpBallSpin(i, true, -0.25),
-                  highlight: widget.highlight,
-                ),
-                const SizedBox(height: 10),
-                _SheetStepperField(
-                  label: 'BackSpin',
-                  value: _balls[i].backSpin.toStringAsFixed(2),
-                  onIncrement: () => _bumpBallSpin(i, false, 0.25),
-                  onDecrement: () => _bumpBallSpin(i, false, -0.25),
-                  highlight: widget.highlight,
-                ),
-                const SizedBox(height: 14),
-              ],
-              const SizedBox(height: 10),
-              _SheetStepperField(
-                label: 'Reservatório (%)',
-                value: '$_reservoir',
-                onIncrement: () => _bumpReservoir(10),
-                onDecrement: () => _bumpReservoir(-10),
-                highlight: widget.highlight,
-              ),
-              if (!_isCombined) ...[
-                const SizedBox(height: 10),
-                _SheetStepperField(
-                  label: 'Oscilação (%)',
-                  value: '$_oscFreqPct',
-                  onIncrement: () => _bumpOscFreq(10),
-                  onDecrement: () => _bumpOscFreq(-10),
-                  highlight: widget.highlight,
-                ),
-              ],
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _SheetStepperField(
-                      label: 'Oscilação min (°)',
-                      value: '$_oscMin',
-                      onIncrement: () => _bumpOscMin(2),
-                      onDecrement: () => _bumpOscMin(-2),
-                      highlight: widget.highlight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        child: Container(
+          decoration: const BoxDecoration(
+            color: Color(0xFF0d1422),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white30,
+                      borderRadius: BorderRadius.circular(4),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _SheetStepperField(
-                      label: 'Oscilação max (°)',
-                      value: '$_oscMax',
-                      onIncrement: () => _bumpOscMax(2),
-                      onDecrement: () => _bumpOscMax(-2),
-                      highlight: widget.highlight,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Text(
+                      'Editar ${widget.name}',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close, color: Colors.white70),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var i = 0; i < _balls.length; i++) ...[
+                          Text(
+                            'Bola ${i + 1}',
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          const SizedBox(height: 10),
+                          _SheetStepperField(
+                            label: 'TopSpin',
+                            value: _balls[i].topSpin.toStringAsFixed(2),
+                            onIncrement: () => _bumpBallSpin(i, true, 0.25),
+                            onDecrement: () => _bumpBallSpin(i, true, -0.25),
+                            highlight: widget.highlight,
+                          ),
+                          const SizedBox(height: 10),
+                          _SheetStepperField(
+                            label: 'BackSpin',
+                            value: _balls[i].backSpin.toStringAsFixed(2),
+                            onIncrement: () => _bumpBallSpin(i, false, 0.25),
+                            onDecrement: () => _bumpBallSpin(i, false, -0.25),
+                            highlight: widget.highlight,
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                        const SizedBox(height: 10),
+                        _SheetStepperField(
+                          label: 'Reservatório (%)',
+                          value: '$_reservoir',
+                          onIncrement: () => _bumpReservoir(10),
+                          onDecrement: () => _bumpReservoir(-10),
+                          highlight: widget.highlight,
+                        ),
+                        if (!_isCombined) ...[
+                          const SizedBox(height: 10),
+                          _SheetStepperField(
+                            label: 'Oscilação (%)',
+                            value: '$_oscFreqPct',
+                            onIncrement: () => _bumpOscFreq(10),
+                            onDecrement: () => _bumpOscFreq(-10),
+                            highlight: widget.highlight,
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _SheetStepperField(
+                                label: 'Oscilação min (°)',
+                                value: '$_oscMin',
+                                onIncrement: () => _bumpOscMin(2),
+                                onDecrement: () => _bumpOscMin(-2),
+                                highlight: widget.highlight,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _SheetStepperField(
+                                label: 'Oscilação max (°)',
+                                value: '$_oscMax',
+                                onIncrement: () => _bumpOscMax(2),
+                                onDecrement: () => _bumpOscMax(-2),
+                                highlight: widget.highlight,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Cancelar'),
-                  ),
-                  const Spacer(),
-                  ElevatedButton(onPressed: _save, child: const Text('Salvar')),
-                ],
-              ),
-            ],
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Cancelar'),
+                    ),
+                    const Spacer(),
+                    ElevatedButton(
+                      onPressed: _save,
+                      child: const Text('Salvar'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

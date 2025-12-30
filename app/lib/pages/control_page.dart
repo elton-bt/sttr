@@ -121,20 +121,9 @@ class _ControlPageState extends State<ControlPage>
     });
   }
 
-  Timer? _syncTimer; // <-- adiciona
-
-  void _scheduleSync() {
-    _syncTimer?.cancel();
-    _syncTimer = Timer(
-      const Duration(milliseconds: 120),
-      () => _sendCommand('?'),
-    );
-  }
-
   @override
   void dispose() {
     _unregisterCmdBus?.call();
-    _syncTimer?.cancel();
     _btStateSub?.cancel();
     _rxSub?.cancel();
     _connection?.dispose();
@@ -1152,7 +1141,6 @@ class _ControlPageState extends State<ControlPage>
       _lastTopSpinChangeAt = DateTime.now();
     });
     _sendCommand(increase ? 'A' : 'B');
-    _scheduleSync(); // <-- força sincronização
   }
 
   void _changeBackSpin(bool increase) {
@@ -1167,7 +1155,6 @@ class _ControlPageState extends State<ControlPage>
       _lastBackSpinChangeAt = DateTime.now();
     });
     _sendCommand(increase ? 'Z' : 'D');
-    _scheduleSync(); // <-- força sincronização
   }
 
   void _toggleReservoir() {
@@ -1203,7 +1190,6 @@ class _ControlPageState extends State<ControlPage>
       _lastReservoirTargetPct = _reservoirPercent; // alvo em passo 10
     });
     _sendCommand(faster ? 'F' : 'G');
-    _scheduleSync(); // igual aos spins
   }
 
   void _changeAngle(bool left) {
@@ -1242,7 +1228,6 @@ class _ControlPageState extends State<ControlPage>
     });
 
     _sendCommand(increase ? 'L' : 'M');
-    _scheduleSync();
   }
 
   void _changeOscRange({required bool isMin, required bool increase}) {
@@ -1257,7 +1242,6 @@ class _ControlPageState extends State<ControlPage>
     else
       cmd = 'x';
     _sendCommand(cmd);
-    _scheduleSync();
   }
 
   void _emergencyStop() {
