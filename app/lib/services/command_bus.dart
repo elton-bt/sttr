@@ -95,42 +95,17 @@ class CommandBus {
 
   static const Duration _defaultSendTimeout = Duration(seconds: 2);
 
-  // Serializa envios para evitar interleaving de bytes quando múltiplas telas
-  // disparam comandos ao mesmo tempo (ex.: sync '?' da Home durante um start
-  // de treino). Sem isso, comandos multi-byte como 'V...;' podem ser corrompidos.
-  Future<void> _sendChain = Future<void>.value();
-
-  Future<T> _enqueueSend<T>(Future<T> Function() action) {
-    final completer = Completer<T>();
-
-    _sendChain = _sendChain
-        .then((_) async {
-          try {
-            completer.complete(await action());
-          } catch (e, st) {
-            completer.completeError(e, st);
-          }
-        })
-        .catchError((_) {
-          // Garante que uma falha não quebre a cadeia.
-        });
-
-    return completer.future;
-  }
-
   Future<bool> send(
     String cmd, {
     Duration timeout = _defaultSendTimeout,
   }) async {
-    return _enqueueSend(() async {
-      if (_sender == null || !isConnected) return false;
-      try {
-        await _sender!(cmd).timeout(timeout);
-        return true;
-      } catch (_) {
-        return false;
-      }
-    });
+    if (_sender == null || !isConnected) return false;
+    try {
+      await _sender!(cmd).timeout(timeout);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<bool> sendMany(
@@ -138,19 +113,17 @@ class CommandBus {
     Duration gap = const Duration(milliseconds: 30),
     Duration timeoutPerCommand = _defaultSendTimeout,
   }) async {
-    return _enqueueSend(() async {
-      if (_sender == null || !isConnected) return false;
-      for (final cmd in cmds) {
-        try {
-          await _sender!(cmd).timeout(timeoutPerCommand);
-        } catch (_) {
-          return false;
-        }
-        if (gap > Duration.zero) {
-          await Future.delayed(gap);
-        }
+    if (_sender == null || !isConnected) return false;
+    for (final cmd in cmds) {
+      try {
+        await _sender!(cmd).timeout(timeoutPerCommand);
+      } catch (_) {
+        return false;
       }
-      return true;
-    });
+      if (gap > Duration.zero) {
+        await Future.delayed(gap);
+      }
+    }
+    return true;
   }
 }

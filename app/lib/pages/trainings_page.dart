@@ -559,14 +559,22 @@ class _TrainingsPageState extends State<TrainingsPage>
     if (!useTime) {
       _stopTimeUi();
       // Define alvo de repetições no firmware e reseta contagem
-      final okTarget = await _cmdBus.send('R$reps;');
+      // Envia 2x para aumentar robustez (SoftwareSerial pode perder frames).
+      final okTarget = await _cmdBus.sendMany([
+        'R$reps;',
+        'R$reps;',
+      ], gap: const Duration(milliseconds: 60));
       if (!okTarget) {
         _showToast('Falha ao preparar contador de bolas.');
         return;
       }
       _cmdBus.setRepsTarget(reps);
     } else {
-      await _cmdBus.send('R0;');
+      // Envia 2x pelo mesmo motivo.
+      await _cmdBus.sendMany(const [
+        'R0;',
+        'R0;',
+      ], gap: const Duration(milliseconds: 60));
       _cmdBus.resetReps();
     }
 
@@ -578,7 +586,11 @@ class _TrainingsPageState extends State<TrainingsPage>
 
     // Treino combinado: seleciona o modo/padrão no firmware.
     final combinedMode = _combinedModeByName[_selectedDrill] ?? 0;
-    await _cmdBus.send('T$combinedMode;');
+    // Envia 2x para reduzir chance de perder o frame.
+    await _cmdBus.sendMany([
+      'T$combinedMode;',
+      'T$combinedMode;',
+    ], gap: const Duration(milliseconds: 60));
 
     if (useTime) {
       final requested = Duration(seconds: seconds.round());
@@ -604,8 +616,16 @@ class _TrainingsPageState extends State<TrainingsPage>
     _stopTimer = null;
     _stopTimeUi();
     // Best-effort: com timeout no CommandBus, não fica preso se o BT travar.
-    await _cmdBus.send('T0;');
-    await _cmdBus.send('H');
+    // Envia redundante (idempotente) para aumentar chance de parar mesmo
+    // quando o link estiver instável.
+    await _cmdBus.sendMany(const [
+      'T0;',
+      'T0;',
+    ], gap: const Duration(milliseconds: 40));
+    await _cmdBus.sendMany(const [
+      'H',
+      'H',
+    ], gap: const Duration(milliseconds: 60));
     if (mounted) {
       setState(() => running = false);
     }
@@ -613,7 +633,12 @@ class _TrainingsPageState extends State<TrainingsPage>
 
   Future<bool> _applyTrainingConfig(String name, _TrainingConfig cfg) async {
     // Garante estado conhecido
-    final stopped = await _cmdBus.send('H');
+    // Envia 2x (idempotente) para reduzir chance de os comandos toggles
+    // (E/K) ficarem invertidos caso um único 'H' seja perdido.
+    final stopped = await _cmdBus.sendMany(const [
+      'H',
+      'H',
+    ], gap: const Duration(milliseconds: 60));
     if (!stopped) return false;
 
     final isCombined = _isCombinedDrillName(name);
