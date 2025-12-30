@@ -662,16 +662,15 @@ class _TrainingsPageState extends State<TrainingsPage>
     }
 
     if (!isMulti) {
-      // TopSpin / BackSpin (0.25 por passo)
-      final ball = cfg.balls.first;
-      final topSteps = (ball.topSpin / 0.25).round().clamp(0, 40);
-      final backSteps = (ball.backSpin / 0.25).round().clamp(0, 40);
-      final spinCmds = <String>[];
-      spinCmds.addAll(List.filled(topSteps, 'A'));
-      spinCmds.addAll(List.filled(backSteps, 'Z'));
-      // Primeiro spin, depois periféricos (mantém comportamento atual)
+      // IMPORTANTE: não use comandos incrementais (A/Z) aqui.
+      // Eles geram muitos bytes + muita telemetria de volta do firmware e,
+      // em algumas condições, isso pode causar perda de comandos no BT.
+      // O comando V...; aplica o nível absoluto imediatamente no firmware.
+      final v = _buildSpinSequenceCommand(cfg.balls);
+
+      // Primeiro spin (V), depois periféricos (mantém comportamento atual).
       final sent = await _cmdBus.sendMany([
-        ...spinCmds,
+        v,
         ...cmds,
         uCmd,
       ], gap: const Duration(milliseconds: 40));
