@@ -175,8 +175,8 @@ class _TrainingsPageState extends State<TrainingsPage>
     backSpin: 2.25,
   );
   static const _BallConfig _pushBall = _BallConfig(
-    topSpin: 1.75,
-    backSpin: 3.00,
+    topSpin: 1.00,
+    backSpin: 2.50,
   );
 
   final Map<String, _TrainingConfig> _drills = {
