@@ -23,12 +23,26 @@ bool oscilando = false; // Estado da oscilação
 
 // --- Contador de bolas (modo repetição)
 const int PIN_BOLA = 2;                // pushbutton ou breakbeam (receptor) no D2 (INT0)
-const unsigned long BALL_DEBOUNCE_MS = 50; // debouncing para evitar contagem dupla
+// Filtro de falsos pulsos (com motores ligados) e debounce.
+// - BALL_CONFIRM_LOW_MS: tempo mínimo em LOW para considerar "bola" (rejeita glitches curtos por ruído/EMI)
+// - BALL_RELEASE_HIGH_MS: tempo em HIGH para liberar próxima contagem (garante 1 contagem por passagem)
+// - BALL_MIN_INTERVAL_MS: intervalo mínimo entre eventos confirmados (protege contra double-count)
+const unsigned long BALL_CONFIRM_LOW_MS = 8;
+const unsigned long BALL_RELEASE_HIGH_MS = 15;
+const unsigned long BALL_MIN_INTERVAL_MS = 50;
+const unsigned long BALL_IRQ_GUARD_MS = 3; // reduz spam de interrupção em caso de ruído intenso
 volatile unsigned long lastBallHitMs = 0;
 volatile uint16_t ballCount = 0;
 volatile bool ballTargetReached = false;
 volatile uint16_t ballTarget = 0; // 0 = desabilitado
 uint16_t lastSentCount = 0; // telemetria de contagem enviada
+
+// Estado do filtro do sensor (interrupção só marca "candidato"; loop confirma)
+volatile bool ballCandidatePending = false;
+volatile unsigned long ballCandidateSinceMs = 0;
+volatile unsigned long lastBallIrqMs = 0;
+bool ballLatched = false;
+unsigned long ballReleaseSinceMs = 0;
 
 // Parser simples para comando R<num>; (chega em bytes separados)
 bool readingRepsTarget = false;
@@ -264,6 +278,8 @@ void enviarFimRepeticao();
 void resetContagem(bool clearTarget);
 void handleBallPulse();
 void desligarServos();
+
+static void onBallConfirmed();
 
 void escreverBase(float anguloDesejado);
 
@@ -881,6 +897,58 @@ void loop() {
     enviarAnguloBase();
   }
 
+  // Confirmação de bola (filtro anti-ruído): candidato (ISR) -> confirmação (loop)
+  // Regras:
+  // 1) Só confirma se o pino permanecer LOW por BALL_CONFIRM_LOW_MS
+  // 2) Depois de confirmar, trava (latch) até o pino ficar HIGH por BALL_RELEASE_HIGH_MS
+  // 3) Intervalo mínimo entre confirmações: BALL_MIN_INTERVAL_MS
+  if (!ballLatched) {
+    bool pending;
+    unsigned long since;
+    noInterrupts();
+    pending = ballCandidatePending;
+    since = ballCandidateSinceMs;
+    interrupts();
+
+    if (pending) {
+      const unsigned long now = millis();
+      const int pinState = digitalRead(PIN_BOLA);
+
+      if (pinState == LOW) {
+        if (now - since >= BALL_CONFIRM_LOW_MS) {
+          // Protege contra double-count por ruído/oscilações.
+          if (now - lastBallHitMs >= BALL_MIN_INTERVAL_MS) {
+            lastBallHitMs = now;
+            ballLatched = true;
+            ballReleaseSinceMs = 0;
+            onBallConfirmed();
+          }
+          noInterrupts();
+          ballCandidatePending = false;
+          interrupts();
+        }
+      } else {
+        // Voltou a HIGH antes de confirmar: era glitch.
+        noInterrupts();
+        ballCandidatePending = false;
+        interrupts();
+      }
+    }
+  } else {
+    // Libera latch quando o sensor voltar a HIGH estável
+    const int pinState = digitalRead(PIN_BOLA);
+    const unsigned long now = millis();
+    if (pinState == HIGH) {
+      if (ballReleaseSinceMs == 0) ballReleaseSinceMs = now;
+      if (now - ballReleaseSinceMs >= BALL_RELEASE_HIGH_MS) {
+        ballLatched = false;
+        ballReleaseSinceMs = 0;
+      }
+    } else {
+      ballReleaseSinceMs = 0;
+    }
+  }
+
   // Telemetria da contagem e verificação de término por repetição
   uint16_t countSnapshot;
   uint16_t targetSnapshot;
@@ -1153,14 +1221,23 @@ void desligarServos() {
 
 void handleBallPulse() {
   unsigned long now = millis();
-  if (now - lastBallHitMs < BALL_DEBOUNCE_MS) return;
-  lastBallHitMs = now;
+  if (now - lastBallIrqMs < BALL_IRQ_GUARD_MS) return;
+  lastBallIrqMs = now;
 
+  // A interrupção só marca um candidato; a confirmação acontece no loop
+  // (reduz falsos positivos quando motores geram ruído no fio do sensor).
+  if (!ballCandidatePending && !ballLatched) {
+    ballCandidatePending = true;
+    ballCandidateSinceMs = now;
+  }
+}
+
+static void onBallConfirmed() {
   // Para treino combinado: marca evento (será processado no loop).
   combinedPulsePending = true;
 
   // Só conta "bola" quando o modo repetições está ativo.
-  // Isso evita que o pushbutton continue somando após o treino finalizar (ballTarget = 0)
+  // Isso evita que o sensor continue somando após o treino finalizar (ballTarget = 0)
   // e também previne overshoot enquanto o loop ainda processa a finalização.
   if (ballTarget == 0 || ballTargetReached) return;
 
@@ -1185,8 +1262,14 @@ void resetContagem(bool clearTarget) {
   ballCount = 0;
   ballTargetReached = false;
   lastBallHitMs = 0;
+  ballCandidatePending = false;
+  ballCandidateSinceMs = 0;
+  lastBallIrqMs = 0;
   if (clearTarget) {
     ballTarget = 0;
   }
   interrupts();
+
+  ballLatched = false;
+  ballReleaseSinceMs = 0;
 }
