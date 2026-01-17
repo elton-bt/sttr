@@ -31,6 +31,10 @@ const unsigned long BALL_CONFIRM_LOW_MS = 8;
 const unsigned long BALL_RELEASE_HIGH_MS = 15;
 const unsigned long BALL_MIN_INTERVAL_MS = 50;
 const unsigned long BALL_IRQ_GUARD_MS = 3; // reduz spam de interrupção em caso de ruído intenso
+// Atraso entre detecção da bola e mudança de direção (treino combinado).
+// Ajuda a não mover a base enquanto a bola ainda está nas rodas/saída.
+const unsigned long COMBINED_TOGGLE_DELAY_MS = 200;
+const unsigned long COMBINED_TOGGLE_MIN_INTERVAL_MS = 260;
 volatile unsigned long lastBallHitMs = 0;
 volatile uint16_t ballCount = 0;
 volatile bool ballTargetReached = false;
@@ -43,6 +47,9 @@ volatile unsigned long ballCandidateSinceMs = 0;
 volatile unsigned long lastBallIrqMs = 0;
 bool ballLatched = false;
 unsigned long ballReleaseSinceMs = 0;
+volatile bool combinedToggleScheduled = false;
+volatile unsigned long combinedToggleDueMs = 0;
+volatile unsigned long lastCombinedToggleMs = 0;
 
 // Parser simples para comando R<num>; (chega em bytes separados)
 bool readingRepsTarget = false;
@@ -51,7 +58,12 @@ uint16_t repsAcc = 0;
 // Ajuste fino do zero do servo da base.
 // Se ao mandar 90° a base fica ~10° para a ESQUERDA, use +10 aqui.
 // Se ficar para a DIREITA, use um valor negativo.
-const int SERVO_BASE_TRIM_GRAUS = -10;
+const int SERVO_BASE_TRIM_GRAUS = -12;
+
+// Limites de pulso do servo da base (evita batida mecânica e tremor nos extremos).
+// Ajuste se necessário conforme o modelo do servo.
+const int SERVO_BASE_PULSE_MIN_US = 700;
+const int SERVO_BASE_PULSE_MAX_US = 2300;
 
 const int SERVO_BASE_MIN_GRAUS = 60;
 const int SERVO_BASE_MAX_GRAUS = 120;
@@ -849,6 +861,23 @@ void loop() {
   }
 
   // Treino combinado: ao detectar uma "bola", alterna a base entre os limites do range.
+  // Aplica atraso para evitar mover a base enquanto a bola ainda está nas rodas/saída.
+  if (combinedToggleScheduled) {
+    unsigned long due;
+    noInterrupts();
+    due = combinedToggleDueMs;
+    interrupts();
+
+    const unsigned long now = millis();
+    if (now >= due) {
+      noInterrupts();
+      combinedToggleScheduled = false;
+      combinedPulsePending = true;
+      lastCombinedToggleMs = now;
+      interrupts();
+    }
+  }
+
   bool shouldToggle = false;
   noInterrupts();
   if (combinedPulsePending) {
@@ -979,6 +1008,9 @@ void loop() {
     spinRandomAcc = 0;
     noInterrupts();
     combinedPulsePending = false;
+    combinedToggleScheduled = false;
+    combinedToggleDueMs = 0;
+    lastCombinedToggleMs = 0;
     interrupts();
     enviarStatusCompleto();
     enviarFimRepeticao();
@@ -1061,7 +1093,8 @@ void escreverBase(float anguloDesejado) {
   float anguloLimitado = constrain(anguloDesejado, SERVO_BASE_MIN_GRAUS, SERVO_BASE_MAX_GRAUS);
   int comandoGraus = (int)roundf(anguloLimitado + SERVO_BASE_TRIM_GRAUS);
   comandoGraus = constrain(comandoGraus, 0, 180);
-  int comandoUs = map(comandoGraus, 0, 180, 500, 2500);
+  int comandoUs = map(comandoGraus, 0, 180, SERVO_BASE_PULSE_MIN_US, SERVO_BASE_PULSE_MAX_US);
+  comandoUs = constrain(comandoUs, SERVO_BASE_PULSE_MIN_US, SERVO_BASE_PULSE_MAX_US);
   servoBase.writeMicroseconds(comandoUs);
 }
 
@@ -1233,8 +1266,12 @@ void handleBallPulse() {
 }
 
 static void onBallConfirmed() {
-  // Para treino combinado: marca evento (será processado no loop).
-  combinedPulsePending = true;
+  // Para treino combinado: agenda a mudança de direção com atraso.
+  const unsigned long now = millis();
+  if (combinedMode > 0 && now - lastCombinedToggleMs >= COMBINED_TOGGLE_MIN_INTERVAL_MS) {
+    combinedToggleScheduled = true;
+    combinedToggleDueMs = now + COMBINED_TOGGLE_DELAY_MS;
+  }
 
   // Só conta "bola" quando o modo repetições está ativo.
   // Isso evita que o sensor continue somando após o treino finalizar (ballTarget = 0)
@@ -1265,6 +1302,9 @@ void resetContagem(bool clearTarget) {
   ballCandidatePending = false;
   ballCandidateSinceMs = 0;
   lastBallIrqMs = 0;
+  combinedToggleScheduled = false;
+  combinedToggleDueMs = 0;
+  lastCombinedToggleMs = 0;
   if (clearTarget) {
     ballTarget = 0;
   }
