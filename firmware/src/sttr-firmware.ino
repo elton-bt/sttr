@@ -31,6 +31,10 @@ const unsigned long BALL_CONFIRM_LOW_MS = 8;
 const unsigned long BALL_RELEASE_HIGH_MS = 15;
 const unsigned long BALL_MIN_INTERVAL_MS = 50;
 const unsigned long BALL_IRQ_GUARD_MS = 3; // reduz spam de interrupção em caso de ruído intenso
+// Atraso entre detecção da bola e mudança de direção (treino combinado).
+// Ajuda a não mover a base enquanto a bola ainda está nas rodas/saída.
+const unsigned long COMBINED_TOGGLE_DELAY_MS = 200;
+const unsigned long COMBINED_TOGGLE_MIN_INTERVAL_MS = 260;
 volatile unsigned long lastBallHitMs = 0;
 volatile uint16_t ballCount = 0;
 volatile bool ballTargetReached = false;
@@ -43,6 +47,9 @@ volatile unsigned long ballCandidateSinceMs = 0;
 volatile unsigned long lastBallIrqMs = 0;
 bool ballLatched = false;
 unsigned long ballReleaseSinceMs = 0;
+volatile bool combinedToggleScheduled = false;
+volatile unsigned long combinedToggleDueMs = 0;
+volatile unsigned long lastCombinedToggleMs = 0;
 
 // Parser simples para comando R<num>; (chega em bytes separados)
 bool readingRepsTarget = false;
@@ -51,10 +58,27 @@ uint16_t repsAcc = 0;
 // Ajuste fino do zero do servo da base.
 // Se ao mandar 90° a base fica ~10° para a ESQUERDA, use +10 aqui.
 // Se ficar para a DIREITA, use um valor negativo.
-const int SERVO_BASE_TRIM_GRAUS = -10;
+const int SERVO_BASE_TRIM_GRAUS = -12;
+
+// Limites de pulso do servo da base (evita batida mecânica e tremor nos extremos).
+// Ajuste se necessário conforme o modelo do servo.
+const int SERVO_BASE_PULSE_CENTER_US = 1500;
+const int SERVO_BASE_PULSE_MIN_US = 800;
+const int SERVO_BASE_PULSE_MAX_US = 2300;
 
 const int SERVO_BASE_MIN_GRAUS = 60;
 const int SERVO_BASE_MAX_GRAUS = 120;
+// Margem de proteção nos extremos (evita "bater" no limite mecânico)
+const int SERVO_BASE_LEFT_GUARD_GRAUS = 3;
+const int SERVO_BASE_RIGHT_GUARD_GRAUS = 2;
+
+// Controle suave da base (reduz tremor e melhora repetibilidade)
+const unsigned long BASE_UPDATE_MS = 20;
+const float BASE_MAX_STEP_DEG = 4.0f;     // deg por atualização (limita velocidade)
+const float BASE_DEADBAND_DEG = 0.8f;     // deg (evita micro-ajustes)
+float baseTargetAngle = 90.0f;
+float baseCurrentAngle = 90.0f;
+unsigned long lastBaseUpdateMs = 0;
 
 // ====== Escala nova (app): 0.00 -> 10.00 (passo 0.25)
 // Mapeamento interno (PWM do shield): 0 -> 60
@@ -211,6 +235,9 @@ static float roundToStep(float v, float step);
 static int nivelParaPwm(float nivel);
 void enviarVelocidadeTopSpin();
 void enviarVelocidadeBackSpin();
+static float limitarAnguloBase(float angulo);
+static void setBaseTarget(float anguloDesejado);
+static void updateBasePosition();
 
 static uint8_t nivelParaSteps(float nivel) {
   float n = nivel;
@@ -320,6 +347,8 @@ void setup() {
   // Configuração dos servos
   servoReservatorio.attach(10);   // Pino de servo disponível no shield v2 -  9 servo 1
   servoBase.attach(9);          // Segundo pino de servo disponível no shield v2 - 10 servo2
+  baseTargetAngle = (float)anguloAtual;
+  baseCurrentAngle = (float)anguloAtual;
   escreverBase(anguloAtual);
   servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
 
@@ -338,9 +367,11 @@ void setup() {
 }
 
 void loop() {
-  // Escreve no servo do reservatório só quando muda estado ou pulso
+  // Escreve no servo do reservatório só quando muda estado ou pulso.
+  // Garante reattach caso o servo tenha sido desligado.
   if (estadoReservatorio != ultimoEstadoReservatorio ||
-      pulsoReservatorio != ultimoPulsoReservatorio) {
+      pulsoReservatorio != ultimoPulsoReservatorio ||
+      (estadoReservatorio && !servoReservatorio.attached())) {
     if (estadoReservatorio) {
       if (!servoReservatorio.attached()) {
         servoReservatorio.attach(10);
@@ -393,7 +424,7 @@ void loop() {
           }
           anguloAtual = ajustarAngulo(target);
           anguloFiltro = (float)anguloAtual;
-          escreverBase(anguloAtual);
+          setBaseTarget(anguloAtual);
           enviarAnguloBase();
         }
 
@@ -427,7 +458,7 @@ void loop() {
         }
         anguloAtual = ajustarAngulo(target);
         anguloFiltro = (float)anguloAtual;
-        escreverBase(anguloAtual);
+        setBaseTarget(anguloAtual);
         enviarAnguloBase();
       }
       readingCombinedMode = false;
@@ -740,7 +771,7 @@ void loop() {
           int novoAngulo = ajustarAngulo(anguloAtual - stepAngulacao);
           if (novoAngulo != anguloAtual) {
             anguloAtual = novoAngulo;
-            escreverBase(anguloAtual);
+            setBaseTarget(anguloAtual);
             Serial.print("Base direita ângulo: ");
             Serial.println(anguloAtual);
           }
@@ -753,7 +784,7 @@ void loop() {
           int novoAngulo = ajustarAngulo(anguloAtual + stepAngulacao);
           if (novoAngulo != anguloAtual) {
             anguloAtual = novoAngulo;
-            escreverBase(anguloAtual);
+            setBaseTarget(anguloAtual);
             Serial.print("Base esquerda ângulo: ");
             Serial.println(anguloAtual);
           }
@@ -849,6 +880,23 @@ void loop() {
   }
 
   // Treino combinado: ao detectar uma "bola", alterna a base entre os limites do range.
+  // Aplica atraso para evitar mover a base enquanto a bola ainda está nas rodas/saída.
+  if (combinedToggleScheduled) {
+    unsigned long due;
+    noInterrupts();
+    due = combinedToggleDueMs;
+    interrupts();
+
+    const unsigned long now = millis();
+    if (now >= due) {
+      noInterrupts();
+      combinedToggleScheduled = false;
+      combinedPulsePending = true;
+      lastCombinedToggleMs = now;
+      interrupts();
+    }
+  }
+
   bool shouldToggle = false;
   noInterrupts();
   if (combinedPulsePending) {
@@ -893,7 +941,7 @@ void loop() {
 
     anguloAtual = ajustarAngulo(target);
     anguloFiltro = (float)anguloAtual;
-    escreverBase(anguloAtual);
+    setBaseTarget(anguloAtual);
     enviarAnguloBase();
   }
 
@@ -979,6 +1027,9 @@ void loop() {
     spinRandomAcc = 0;
     noInterrupts();
     combinedPulsePending = false;
+    combinedToggleScheduled = false;
+    combinedToggleDueMs = 0;
+    lastCombinedToggleMs = 0;
     interrupts();
     enviarStatusCompleto();
     enviarFimRepeticao();
@@ -1006,8 +1057,12 @@ void loop() {
       anguloFiltro += alpha * (alvo - anguloFiltro);
       anguloAtual = (int)roundf(anguloFiltro);
       escreverBase(anguloFiltro);
+      baseCurrentAngle = anguloFiltro;
+      baseTargetAngle = anguloFiltro;
     }
-  }  
+  } else {
+    updateBasePosition();
+  }
 }
 
 // Arredonda para múltiplos do passo (ex: 0.25)
@@ -1049,19 +1104,51 @@ int ajustarVelocidade(int velocidade) {
 
 // Função para ajustar ângulo do servo motor dentro do limite de 75 a 105
 int ajustarAngulo(int angulo) {
-  if (angulo > SERVO_BASE_MAX_GRAUS) return SERVO_BASE_MAX_GRAUS;
-  if (angulo < SERVO_BASE_MIN_GRAUS) return SERVO_BASE_MIN_GRAUS;
-  return angulo;
+  float limitado = limitarAnguloBase((float)angulo);
+  return (int)roundf(limitado);
+}
+
+static float limitarAnguloBase(float angulo) {
+  const float minG = (float)(SERVO_BASE_MIN_GRAUS + SERVO_BASE_LEFT_GUARD_GRAUS);
+  const float maxG = (float)(SERVO_BASE_MAX_GRAUS - SERVO_BASE_RIGHT_GUARD_GRAUS);
+  return constrain(angulo, minG, maxG);
+}
+
+static void setBaseTarget(float anguloDesejado) {
+  float limitado = limitarAnguloBase(anguloDesejado);
+  baseTargetAngle = limitado;
+  anguloAtual = (int)roundf(limitado);
+}
+
+static void updateBasePosition() {
+  const unsigned long now = millis();
+  if (now - lastBaseUpdateMs < BASE_UPDATE_MS) return;
+  lastBaseUpdateMs = now;
+
+  const float erro = baseTargetAngle - baseCurrentAngle;
+  if (fabsf(erro) <= BASE_DEADBAND_DEG) {
+    baseCurrentAngle = baseTargetAngle;
+    return;
+  }
+
+  const float passo = constrain(erro, -BASE_MAX_STEP_DEG, BASE_MAX_STEP_DEG);
+  baseCurrentAngle += passo;
+  escreverBase(baseCurrentAngle);
 }
 
 void escreverBase(float anguloDesejado) {
   if (!servoBase.attached()) {
     servoBase.attach(9);
   }
-  float anguloLimitado = constrain(anguloDesejado, SERVO_BASE_MIN_GRAUS, SERVO_BASE_MAX_GRAUS);
+  float anguloLimitado = limitarAnguloBase(anguloDesejado);
   int comandoGraus = (int)roundf(anguloLimitado + SERVO_BASE_TRIM_GRAUS);
   comandoGraus = constrain(comandoGraus, 0, 180);
-  int comandoUs = map(comandoGraus, 0, 180, 500, 2500);
+  const int spanLeft = SERVO_BASE_PULSE_CENTER_US - SERVO_BASE_PULSE_MIN_US;
+  const int spanRight = SERVO_BASE_PULSE_MAX_US - SERVO_BASE_PULSE_CENTER_US;
+  const int span = min(spanLeft, spanRight);
+  const float stepUs = (span > 0) ? ((float)span / 90.0f) : 0.0f;
+  int comandoUs = (int)roundf((float)SERVO_BASE_PULSE_CENTER_US + (float)(comandoGraus - 90) * stepUs);
+  comandoUs = constrain(comandoUs, SERVO_BASE_PULSE_MIN_US, SERVO_BASE_PULSE_MAX_US);
   servoBase.writeMicroseconds(comandoUs);
 }
 
@@ -1099,6 +1186,8 @@ void pararMotores() {
   oscilMaxGraus = OSC_DEFAULT_MAX_GRAUS;
 
   servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
+  baseTargetAngle = (float)anguloAtual;
+  baseCurrentAngle = (float)anguloAtual;
   escreverBase(anguloAtual);
 }
 
@@ -1217,6 +1306,9 @@ void desligarServos() {
   if (servoBase.attached()) {
     servoBase.detach();
   }
+  // Força atualização no próximo loop (evita estado inconsistente após detach)
+  ultimoEstadoReservatorio = false;
+  ultimoPulsoReservatorio = pulsoReservatorioParado;
 }
 
 void handleBallPulse() {
@@ -1233,8 +1325,12 @@ void handleBallPulse() {
 }
 
 static void onBallConfirmed() {
-  // Para treino combinado: marca evento (será processado no loop).
-  combinedPulsePending = true;
+  // Para treino combinado: agenda a mudança de direção com atraso.
+  const unsigned long now = millis();
+  if (combinedMode > 0 && now - lastCombinedToggleMs >= COMBINED_TOGGLE_MIN_INTERVAL_MS) {
+    combinedToggleScheduled = true;
+    combinedToggleDueMs = now + COMBINED_TOGGLE_DELAY_MS;
+  }
 
   // Só conta "bola" quando o modo repetições está ativo.
   // Isso evita que o sensor continue somando após o treino finalizar (ballTarget = 0)
@@ -1265,6 +1361,9 @@ void resetContagem(bool clearTarget) {
   ballCandidatePending = false;
   ballCandidateSinceMs = 0;
   lastBallIrqMs = 0;
+  combinedToggleScheduled = false;
+  combinedToggleDueMs = 0;
+  lastCombinedToggleMs = 0;
   if (clearTarget) {
     ballTarget = 0;
   }
