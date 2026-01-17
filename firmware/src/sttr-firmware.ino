@@ -1086,15 +1086,6 @@ static int nivelParaPwm(float nivel) {
   return ajustarVelocidade((int)roundf(pwm));
 }
 
-static float pwmParaNivel(int pwm) {
-  int p = ajustarVelocidade(pwm);
-  if (p <= 0) return 0.0f;
-  float t = (float)(p - SPIN_PWM_MIN_ON) / (float)(SPIN_PWM_MAX - SPIN_PWM_MIN_ON);
-  t = constrain(t, 0.0f, 1.0f);
-  float nivel = SPIN_LEVEL_START_ON + t * (SPIN_LEVEL_MAX - SPIN_LEVEL_START_ON);
-  return roundToStep(nivel, SPIN_LEVEL_STEP);
-}
-
 // Função para ajustar velocidade topspin e backspin dentro do limite de 0 a 60
 int ajustarVelocidade(int velocidade) {
   if (velocidade > SPIN_PWM_MAX) return SPIN_PWM_MAX;
