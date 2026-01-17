@@ -131,6 +131,8 @@ const int oscilRangeStep = 2;
 // 10 = Push(B)Loop(F)                  -> B, F...
 // 11 = Push(B)Loop(F)Drive(B)          -> B, F, B...
 // 12 = Loop(F)Drive(F)Drive(B)         -> F, F, B...
+// Inverte esquerda/direita nos combinados para alinhar com o sentido do controle manual.
+const bool COMBINED_SWAP_SIDES = true;
 uint8_t combinedMode = 0;
 uint8_t combinedStepIndex = 0;
 volatile bool combinedPulsePending = false;
@@ -179,50 +181,57 @@ static uint8_t combinedSeqLen(uint8_t mode) {
 
 static int combinedTargetForIndex(uint8_t mode, uint8_t idx, int minA, int maxA) {
   const int center = 90;
+  int left = minA;
+  int right = maxA;
+  if (COMBINED_SWAP_SIDES) {
+    int tmp = left;
+    left = right;
+    right = tmp;
+  }
   switch (mode) {
     case 1: { // F, B
-      return (idx % 2 == 0) ? minA : maxA;
+      return (idx % 2 == 0) ? left : right;
     }
     case 2: { // F, C
-      return (idx % 2 == 0) ? minA : center;
+      return (idx % 2 == 0) ? left : center;
     }
     case 3: { // C, B
-      return (idx % 2 == 0) ? center : maxA;
+      return (idx % 2 == 0) ? center : right;
     }
     case 4: { // F, C, B
-      if (idx % 3 == 0) return minA;
+      if (idx % 3 == 0) return left;
       if (idx % 3 == 1) return center;
-      return maxA;
+      return right;
     }
     case 5: { // B, B, C
       if (idx % 3 == 2) return center;
-      return maxA;
+      return right;
     }
     case 6: { // B, B, F
-      if (idx % 3 == 2) return minA;
-      return maxA;
+      if (idx % 3 == 2) return left;
+      return right;
     }
     case 7: { // random (tratado fora)
       return center;
     }
     case 8: { // F, F
       (void)idx;
-      return minA;
+      return left;
     }
     case 9: { // B, B
       (void)idx;
-      return maxA;
+      return right;
     }
     case 10: { // B, F
-      return (idx % 2 == 0) ? maxA : minA;
+      return (idx % 2 == 0) ? right : left;
     }
     case 11: { // B, F, B
-      if (idx % 3 == 1) return minA;
-      return maxA;
+      if (idx % 3 == 1) return left;
+      return right;
     }
     case 12: { // F, F, B
-      if (idx % 3 == 2) return maxA;
-      return minA;
+      if (idx % 3 == 2) return right;
+      return left;
     }
     default:
       return center;
@@ -768,7 +777,7 @@ void loop() {
       // Controle do servo motor para movimento horizontal
       case 'I': // Girar base para a direita
         {
-          int novoAngulo = ajustarAngulo(anguloAtual - stepAngulacao);
+          int novoAngulo = ajustarAngulo(anguloAtual + stepAngulacao);
           if (novoAngulo != anguloAtual) {
             anguloAtual = novoAngulo;
             setBaseTarget(anguloAtual);
@@ -781,7 +790,7 @@ void loop() {
         
       case 'J': // Girar base para a esquerda
         {
-          int novoAngulo = ajustarAngulo(anguloAtual + stepAngulacao);
+          int novoAngulo = ajustarAngulo(anguloAtual - stepAngulacao);
           if (novoAngulo != anguloAtual) {
             anguloAtual = novoAngulo;
             setBaseTarget(anguloAtual);
