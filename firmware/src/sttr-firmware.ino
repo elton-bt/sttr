@@ -743,6 +743,14 @@ void loop() {
         break;
         
       case 'F': { // Aumentar velocidade do reservatório (10% por passo)
+        if (!estadoReservatorio) {
+          estadoReservatorio = true;
+          if (pulsoReservatorio == pulsoReservatorioParado) {
+            pulsoReservatorio = ajustarPulsoReservatorio(
+              pulsoReservatorioParado + stepServoReservatorio
+            );
+          }
+        }
         int novoPulso = ajustarPulsoReservatorio(pulsoReservatorio - stepServoReservatorio);
         if (novoPulso == pulsoReservatorio) { // já no máximo
           enviarPercentualReservatorio();
@@ -759,6 +767,14 @@ void loop() {
       }
         
       case 'G': { // Diminuir velocidade do reservatório (10% por passo)
+        if (!estadoReservatorio) {
+          estadoReservatorio = true;
+          if (pulsoReservatorio == pulsoReservatorioParado) {
+            pulsoReservatorio = ajustarPulsoReservatorio(
+              pulsoReservatorioParado + stepServoReservatorio
+            );
+          }
+        }
         int novoPulso = ajustarPulsoReservatorio(pulsoReservatorio + stepServoReservatorio);
         if (novoPulso == pulsoReservatorio) { // já no mínimo (10%)
           enviarPercentualReservatorio();
@@ -945,7 +961,8 @@ void loop() {
         nextSpin = (uint8_t)(nextSpin % spinSeqLen);
       }
       spinStepIndex = nextSpin;
-      aplicarSpinSequenciaIndex(spinStepIndex, true);
+      // Evita rajadas de telemetria a cada bola (reduz pausas no reservatório).
+      aplicarSpinSequenciaIndex(spinStepIndex, false);
     }
 
     anguloAtual = ajustarAngulo(target);

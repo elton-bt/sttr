@@ -662,6 +662,11 @@ class _TrainingsPageState extends State<TrainingsPage>
       cmds.add('E');
       final targetSteps = ((cfg.reservoirPct - 10) / 10).round().clamp(0, 9);
       cmds.addAll(List.filled(targetSteps, 'F'));
+      // Se for 10% (sem passos), aplica um "kick" leve para garantir partida
+      // mesmo se o toggle E for perdido.
+      if (targetSteps == 0) {
+        cmds.addAll(const ['F', 'G']);
+      }
     }
 
     // Oscilação: liga (K) e ajusta frequência com L (0.02 ≈ 10%/3 por passo)
@@ -686,28 +691,29 @@ class _TrainingsPageState extends State<TrainingsPage>
       cmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
     }
 
+    final v = _buildSpinSequenceCommand(cfg.balls);
+    final vBurst = [v, v];
+
     if (!isMulti) {
       // IMPORTANTE: não use comandos incrementais (A/Z) aqui.
       // Eles geram muitos bytes + muita telemetria de volta do firmware e,
       // em algumas condições, isso pode causar perda de comandos no BT.
       // O comando V...; aplica o nível absoluto imediatamente no firmware.
-      final v = _buildSpinSequenceCommand(cfg.balls);
 
-      // Primeiro spin (V), depois periféricos (mantém comportamento atual).
+      // Primeiro spin (V) com redundância, depois periféricos (mantém comportamento atual).
       final sent = await _cmdBus.sendMany([
-        v,
+        ...vBurst,
         ...cmds,
         uCmd,
       ], gap: const Duration(milliseconds: 40));
       return sent;
     }
 
-    // Multi-bola: envia periféricos e, por último, a sequência V (spin por bola).
-    final v = _buildSpinSequenceCommand(cfg.balls);
+    // Multi-bola: envia periféricos e, por último, a sequência V (spin por bola) com redundância.
     final sent = await _cmdBus.sendMany([
       ...cmds,
       uCmd,
-      v,
+      ...vBurst,
     ], gap: const Duration(milliseconds: 40));
     return sent;
   }
