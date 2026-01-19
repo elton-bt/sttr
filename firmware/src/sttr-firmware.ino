@@ -55,6 +55,11 @@ volatile unsigned long lastCombinedToggleMs = 0;
 bool readingRepsTarget = false;
 uint16_t repsAcc = 0;
 
+// Preferência: desligar rodas ao final do treino (1 = sim, 0 = não)
+bool stopWheelsOnFinish = true;
+bool readingStopBehavior = false;
+uint16_t stopBehaviorAcc = 0;
+
 // Ajuste fino do zero do servo da base.
 // Se ao mandar 90° a base fica ~10° para a ESQUERDA, use +10 aqui.
 // Se ficar para a DIREITA, use um valor negativo.
@@ -616,6 +621,32 @@ void loop() {
       return;
     }
 
+    // State machine: comando y<num>; (0..1) define se desliga rodas ao final
+    if (readingStopBehavior) {
+      if (comando >= '0' && comando <= '9') {
+        const uint16_t next = (uint16_t)(stopBehaviorAcc * 10u + (uint16_t)(comando - '0'));
+        stopBehaviorAcc = (next > 1u) ? 1u : next;
+        return;
+      }
+
+      if (comando == ';' || comando == '\n' || comando == '\r' || comando == ' ') {
+        stopWheelsOnFinish = (stopBehaviorAcc != 0);
+        readingStopBehavior = false;
+        stopBehaviorAcc = 0;
+        return;
+      }
+
+      // Se veio algo inesperado, finaliza e segue o fluxo normal.
+      stopWheelsOnFinish = (stopBehaviorAcc != 0);
+      readingStopBehavior = false;
+      stopBehaviorAcc = 0;
+      // cai no switch com 'comando' atual
+    } else if (comando == 'y') {
+      readingStopBehavior = true;
+      stopBehaviorAcc = 0;
+      return;
+    }
+
     switch (comando) {
       case 'A': { // TopSpin +0.25
         nivelTopSpin = min(SPIN_LEVEL_MAX, nivelTopSpin + SPIN_LEVEL_STEP);
@@ -786,6 +817,16 @@ void loop() {
         }
         Serial.print("Pulso reservatório: ");
         Serial.println(pulsoReservatorio);
+        enviarPercentualReservatorio();
+        break;
+      }
+
+      case 'p': { // Parar somente o reservatório (sem desligar rodas)
+        estadoReservatorio = false;
+        pulsoReservatorio = pulsoReservatorioParado;
+        if (servoReservatorio.attached()) {
+          servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
+        }
         enviarPercentualReservatorio();
         break;
       }
@@ -1042,8 +1083,17 @@ void loop() {
     noInterrupts();
     ballTargetReached = false;
     interrupts();
-    pararMotores();
-    desligarServos();
+    if (stopWheelsOnFinish) {
+      pararMotores();
+      desligarServos();
+    } else {
+      estadoReservatorio = false;
+      pulsoReservatorio = pulsoReservatorioParado;
+      if (servoReservatorio.attached()) {
+        servoReservatorio.writeMicroseconds(pulsoReservatorioParado);
+      }
+      oscilando = false;
+    }
     combinedMode = 0;
     combinedStepIndex = 0;
     spinSeqLen = 0;

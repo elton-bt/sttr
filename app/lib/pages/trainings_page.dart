@@ -321,6 +321,8 @@ class _TrainingsPageState extends State<TrainingsPage>
 
   String _selectedDrill = 'Drive';
   bool useTime = false;
+  bool _stopWheelsOnFinish = true;
+  static const Duration _reservoirStartDelay = Duration(milliseconds: 3000);
   int reps = 10;
   double seconds = 30;
   bool running = false;
@@ -578,6 +580,12 @@ class _TrainingsPageState extends State<TrainingsPage>
       _cmdBus.resetReps();
     }
 
+    // Preferência: desligar rodas ao final do treino.
+    await _cmdBus.sendMany([
+      'y${_stopWheelsOnFinish ? 1 : 0};',
+      'y${_stopWheelsOnFinish ? 1 : 0};',
+    ], gap: const Duration(milliseconds: 40));
+
     final ok = await _applyTrainingConfig(_selectedDrill, drill);
     if (!ok) {
       _showToast('Falha ao enviar comandos. Verifique a conexão.');
@@ -622,10 +630,17 @@ class _TrainingsPageState extends State<TrainingsPage>
       'T0;',
       'T0;',
     ], gap: const Duration(milliseconds: 40));
-    await _cmdBus.sendMany(const [
-      'H',
-      'H',
-    ], gap: const Duration(milliseconds: 60));
+    if (_stopWheelsOnFinish) {
+      await _cmdBus.sendMany(const [
+        'H',
+        'H',
+      ], gap: const Duration(milliseconds: 60));
+    } else {
+      await _cmdBus.sendMany(const [
+        'p',
+        'p',
+      ], gap: const Duration(milliseconds: 40));
+    }
     if (mounted) {
       setState(() => running = false);
     }
@@ -654,68 +669,86 @@ class _TrainingsPageState extends State<TrainingsPage>
     final spinRandom = name == 'Tudo aleatório';
     final uCmd = spinRandom ? 'U1;' : 'U0;';
 
-    // Comandos comuns: reservatório, oscilação e range.
-    final cmds = <String>[];
+    // Comandos: reservatório separado para permitir atraso de partida.
+    final reservoirCmds = <String>[];
+    final otherCmds = <String>[];
 
     // Reservatório: liga (E) e acelera com F (10% por passo) a partir de 10%
     if (cfg.reservoirPct > 0) {
-      cmds.add('E');
+      reservoirCmds.add('E');
       final targetSteps = ((cfg.reservoirPct - 10) / 10).round().clamp(0, 9);
-      cmds.addAll(List.filled(targetSteps, 'F'));
+      reservoirCmds.addAll(List.filled(targetSteps, 'F'));
       // Se for 10% (sem passos), aplica um "kick" leve para garantir partida
       // mesmo se o toggle E for perdido.
       if (targetSteps == 0) {
-        cmds.addAll(const ['F', 'G']);
+        reservoirCmds.addAll(const ['F', 'G']);
       }
     }
 
     // Oscilação: liga (K) e ajusta frequência com L (0.02 ≈ 10%/3 por passo)
     if (effectiveOsc > 0) {
-      cmds.add('K');
+      otherCmds.add('K');
       final steps = ((effectiveOsc - 10) / 10 * 3).round().clamp(0, 27);
-      cmds.addAll(List.filled(steps, 'L'));
+      otherCmds.addAll(List.filled(steps, 'L'));
     }
 
     // Range da oscilação (padrão 70..110). u/v min, w/x max, passo 2°
     final minDelta = cfg.oscMinAngle - 70;
     if (minDelta < 0) {
-      cmds.addAll(List.filled((-minDelta / 2).round().clamp(0, 30), 'u'));
+      otherCmds.addAll(List.filled((-minDelta / 2).round().clamp(0, 30), 'u'));
     } else if (minDelta > 0) {
-      cmds.addAll(List.filled((minDelta / 2).round().clamp(0, 30), 'v'));
+      otherCmds.addAll(List.filled((minDelta / 2).round().clamp(0, 30), 'v'));
     }
 
     final maxDelta = cfg.oscMaxAngle - 110;
     if (maxDelta > 0) {
-      cmds.addAll(List.filled((maxDelta / 2).round().clamp(0, 30), 'w'));
+      otherCmds.addAll(List.filled((maxDelta / 2).round().clamp(0, 30), 'w'));
     } else if (maxDelta < 0) {
-      cmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
+      otherCmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
     }
 
     final v = _buildSpinSequenceCommand(cfg.balls);
     final vBurst = [v, v];
 
+    // Envia spin primeiro (rodas ligam), depois periféricos e aguarda antes do reservatório.
     if (!isMulti) {
       // IMPORTANTE: não use comandos incrementais (A/Z) aqui.
       // Eles geram muitos bytes + muita telemetria de volta do firmware e,
       // em algumas condições, isso pode causar perda de comandos no BT.
       // O comando V...; aplica o nível absoluto imediatamente no firmware.
 
-      // Primeiro spin (V) com redundância, depois periféricos (mantém comportamento atual).
       final sent = await _cmdBus.sendMany([
-        ...vBurst,
-        ...cmds,
         uCmd,
+        ...vBurst,
+        ...otherCmds,
       ], gap: const Duration(milliseconds: 40));
-      return sent;
+      if (!sent) return false;
+
+      if (reservoirCmds.isNotEmpty) {
+        await Future.delayed(_reservoirStartDelay);
+        return await _cmdBus.sendMany(
+          reservoirCmds,
+          gap: const Duration(milliseconds: 40),
+        );
+      }
+      return true;
     }
 
-    // Multi-bola: envia periféricos e, por último, a sequência V (spin por bola) com redundância.
     final sent = await _cmdBus.sendMany([
-      ...cmds,
       uCmd,
       ...vBurst,
+      ...otherCmds,
     ], gap: const Duration(milliseconds: 40));
-    return sent;
+    if (!sent) return false;
+
+    if (reservoirCmds.isNotEmpty) {
+      await Future.delayed(_reservoirStartDelay);
+      return await _cmdBus.sendMany(
+        reservoirCmds,
+        gap: const Duration(milliseconds: 40),
+      );
+    }
+    return true;
   }
 
   String _buildSpinSequenceCommand(List<_BallConfig> balls) {
@@ -888,6 +921,10 @@ class _TrainingsPageState extends State<TrainingsPage>
                   onIncrement: _increment,
                   onDecrement: _decrement,
                   onStartPause: _toggleRun,
+                  stopWheelsOnFinish: _stopWheelsOnFinish,
+                  onStopWheelsChanged: (value) {
+                    setState(() => _stopWheelsOnFinish = value);
+                  },
                 ),
                 const SizedBox(height: 12),
                 Card(
@@ -1132,6 +1169,8 @@ class _ControlCard extends StatelessWidget {
     required this.onIncrement,
     required this.onDecrement,
     required this.onStartPause,
+    required this.stopWheelsOnFinish,
+    required this.onStopWheelsChanged,
   });
 
   final String selectedDrill;
@@ -1146,6 +1185,8 @@ class _ControlCard extends StatelessWidget {
   final VoidCallback onIncrement;
   final VoidCallback onDecrement;
   final Future<void> Function() onStartPause;
+  final bool stopWheelsOnFinish;
+  final ValueChanged<bool> onStopWheelsChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1256,7 +1297,10 @@ class _ControlCard extends StatelessWidget {
               style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
             ),
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _ModeChip(
                   label: 'Repetições',
@@ -1264,12 +1308,36 @@ class _ControlCard extends StatelessWidget {
                   highlight: highlight,
                   onTap: () => onModeChanged(false),
                 ),
-                const SizedBox(width: 10),
                 _ModeChip(
                   label: 'Tempo',
                   selected: useTime,
                   highlight: highlight,
                   onTap: () => onModeChanged(true),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1d2940),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Desligar rodas',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Switch(
+                        value: stopWheelsOnFinish,
+                        onChanged: onStopWheelsChanged,
+                        activeColor: highlight,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
