@@ -21,6 +21,18 @@ Servo servoReservatorio;
 int anguloAtual = 90; // Posição inicial: reto para frente
 bool oscilando = false; // Estado da oscilação
 
+// ===== LED RGB de status =====
+// ATENÇÃO: evite usar pinos 9/10 quando estiver usando servos no shield.
+// Ajuste os pinos conforme sua ligação.
+const int LED_PIN_R = 3;
+const int LED_PIN_G = 5;
+const int LED_PIN_B = 6;
+const uint8_t LED_BRIGHTNESS = 80; // 0..255
+const bool LED_COMMON_ANODE = false;
+const unsigned long BT_ACTIVE_TIMEOUT_MS = 3000;
+bool btConnected = false;
+unsigned long lastBtRxMs = 0;
+
 // --- Contador de bolas (modo repetição)
 const int PIN_BOLA = 2;                // pushbutton ou breakbeam (receptor) no D2 (INT0)
 // Filtro de falsos pulsos (com motores ligados) e debounce.
@@ -319,6 +331,8 @@ void enviarFimRepeticao();
 void resetContagem(bool clearTarget);
 void handleBallPulse();
 void desligarServos();
+static void updateStatusLed();
+static void applyLedColor(uint8_t r, uint8_t g, uint8_t b);
 
 static void onBallConfirmed();
 
@@ -342,6 +356,12 @@ void setup() {
   Serial.begin(9600);
   BTSerial.begin(38400);     // Comunicação com o módulo HC-05
   BTSerial.println("Pronto para receber comandos via bluetooth.");
+
+  // LED RGB status
+  pinMode(LED_PIN_R, OUTPUT);
+  pinMode(LED_PIN_G, OUTPUT);
+  pinMode(LED_PIN_B, OUTPUT);
+  applyLedColor(0, 0, 0);
 
   // Sensor de bola (pushbutton/breakbeam) com pull-up interno
   pinMode(PIN_BOLA, INPUT_PULLUP);
@@ -378,6 +398,8 @@ void setup() {
   enviarRangeOscilacao();
   enviarContagemBolas();
 
+  updateStatusLed();
+
 }
 
 void loop() {
@@ -402,6 +424,8 @@ void loop() {
   // Verifica se há dados recebidos via bluetooth
   if (BTSerial.available() > 0) {
     comando = BTSerial.read();
+    lastBtRxMs = millis();
+    btConnected = true;
 
     // State machine: comando T<num>; (0..12) pode chegar em vários bytes
     if (readingCombinedMode) {
@@ -1139,6 +1163,8 @@ void loop() {
   } else {
     updateBasePosition();
   }
+
+  updateStatusLed();
 }
 
 // Arredonda para múltiplos do passo (ex: 0.25)
@@ -1438,4 +1464,45 @@ void resetContagem(bool clearTarget) {
 
   ballLatched = false;
   ballReleaseSinceMs = 0;
+}
+
+// ===== LED RGB helpers =====
+static void applyLedColor(uint8_t r, uint8_t g, uint8_t b) {
+  const uint8_t sr = (uint16_t)r * LED_BRIGHTNESS / 255;
+  const uint8_t sg = (uint16_t)g * LED_BRIGHTNESS / 255;
+  const uint8_t sb = (uint16_t)b * LED_BRIGHTNESS / 255;
+
+  if (LED_COMMON_ANODE) {
+    analogWrite(LED_PIN_R, 255 - sr);
+    analogWrite(LED_PIN_G, 255 - sg);
+    analogWrite(LED_PIN_B, 255 - sb);
+  } else {
+    analogWrite(LED_PIN_R, sr);
+    analogWrite(LED_PIN_G, sg);
+    analogWrite(LED_PIN_B, sb);
+  }
+}
+
+static void updateStatusLed() {
+  const unsigned long now = millis();
+  if (btConnected && now - lastBtRxMs > BT_ACTIVE_TIMEOUT_MS) {
+    btConnected = false;
+  }
+
+  const bool wheelsRunning = (velocidadeTopSpin > 0 || velocidadeBackSpin > 0);
+  const bool reservoirRunning = estadoReservatorio;
+
+  if (wheelsRunning && reservoirRunning) {
+    // vermelho
+    applyLedColor(255, 0, 0);
+  } else if (wheelsRunning) {
+    // amarelo
+    applyLedColor(220, 80, 0);
+  } else if (btConnected) {
+    // azul
+    applyLedColor(0, 0, 255);
+  } else {
+    // verde (robô ligado)
+    applyLedColor(0, 255, 0);
+  }
 }
