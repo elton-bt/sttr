@@ -322,6 +322,7 @@ class _TrainingsPageState extends State<TrainingsPage>
   String _selectedDrill = 'Drive';
   bool useTime = false;
   bool _stopWheelsOnFinish = true;
+  static const Duration _reservoirStartDelay = Duration(milliseconds: 3000);
   int reps = 10;
   double seconds = 30;
   bool running = false;
@@ -668,68 +669,86 @@ class _TrainingsPageState extends State<TrainingsPage>
     final spinRandom = name == 'Tudo aleatório';
     final uCmd = spinRandom ? 'U1;' : 'U0;';
 
-    // Comandos comuns: reservatório, oscilação e range.
-    final cmds = <String>[];
+    // Comandos: reservatório separado para permitir atraso de partida.
+    final reservoirCmds = <String>[];
+    final otherCmds = <String>[];
 
     // Reservatório: liga (E) e acelera com F (10% por passo) a partir de 10%
     if (cfg.reservoirPct > 0) {
-      cmds.add('E');
+      reservoirCmds.add('E');
       final targetSteps = ((cfg.reservoirPct - 10) / 10).round().clamp(0, 9);
-      cmds.addAll(List.filled(targetSteps, 'F'));
+      reservoirCmds.addAll(List.filled(targetSteps, 'F'));
       // Se for 10% (sem passos), aplica um "kick" leve para garantir partida
       // mesmo se o toggle E for perdido.
       if (targetSteps == 0) {
-        cmds.addAll(const ['F', 'G']);
+        reservoirCmds.addAll(const ['F', 'G']);
       }
     }
 
     // Oscilação: liga (K) e ajusta frequência com L (0.02 ≈ 10%/3 por passo)
     if (effectiveOsc > 0) {
-      cmds.add('K');
+      otherCmds.add('K');
       final steps = ((effectiveOsc - 10) / 10 * 3).round().clamp(0, 27);
-      cmds.addAll(List.filled(steps, 'L'));
+      otherCmds.addAll(List.filled(steps, 'L'));
     }
 
     // Range da oscilação (padrão 70..110). u/v min, w/x max, passo 2°
     final minDelta = cfg.oscMinAngle - 70;
     if (minDelta < 0) {
-      cmds.addAll(List.filled((-minDelta / 2).round().clamp(0, 30), 'u'));
+      otherCmds.addAll(List.filled((-minDelta / 2).round().clamp(0, 30), 'u'));
     } else if (minDelta > 0) {
-      cmds.addAll(List.filled((minDelta / 2).round().clamp(0, 30), 'v'));
+      otherCmds.addAll(List.filled((minDelta / 2).round().clamp(0, 30), 'v'));
     }
 
     final maxDelta = cfg.oscMaxAngle - 110;
     if (maxDelta > 0) {
-      cmds.addAll(List.filled((maxDelta / 2).round().clamp(0, 30), 'w'));
+      otherCmds.addAll(List.filled((maxDelta / 2).round().clamp(0, 30), 'w'));
     } else if (maxDelta < 0) {
-      cmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
+      otherCmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
     }
 
     final v = _buildSpinSequenceCommand(cfg.balls);
     final vBurst = [v, v];
 
+    // Envia spin primeiro (rodas ligam), depois periféricos e aguarda antes do reservatório.
     if (!isMulti) {
       // IMPORTANTE: não use comandos incrementais (A/Z) aqui.
       // Eles geram muitos bytes + muita telemetria de volta do firmware e,
       // em algumas condições, isso pode causar perda de comandos no BT.
       // O comando V...; aplica o nível absoluto imediatamente no firmware.
 
-      // Primeiro spin (V) com redundância, depois periféricos (mantém comportamento atual).
       final sent = await _cmdBus.sendMany([
-        ...vBurst,
-        ...cmds,
         uCmd,
+        ...vBurst,
+        ...otherCmds,
       ], gap: const Duration(milliseconds: 40));
-      return sent;
+      if (!sent) return false;
+
+      if (reservoirCmds.isNotEmpty) {
+        await Future.delayed(_reservoirStartDelay);
+        return await _cmdBus.sendMany(
+          reservoirCmds,
+          gap: const Duration(milliseconds: 40),
+        );
+      }
+      return true;
     }
 
-    // Multi-bola: envia periféricos e, por último, a sequência V (spin por bola) com redundância.
     final sent = await _cmdBus.sendMany([
-      ...cmds,
       uCmd,
       ...vBurst,
+      ...otherCmds,
     ], gap: const Duration(milliseconds: 40));
-    return sent;
+    if (!sent) return false;
+
+    if (reservoirCmds.isNotEmpty) {
+      await Future.delayed(_reservoirStartDelay);
+      return await _cmdBus.sendMany(
+        reservoirCmds,
+        gap: const Duration(milliseconds: 40),
+      );
+    }
+    return true;
   }
 
   String _buildSpinSequenceCommand(List<_BallConfig> balls) {
