@@ -108,10 +108,10 @@ bool estadoReservatorio = false;
 int stepAngulacao = 2;
 const int stepServoReservatorio = 40; // passo de 10% (faixa 400us)
 
-int oscilMinGraus = 75;   // padrão inicial
-int oscilMaxGraus = 105;  // padrão inicial
-const int OSC_DEFAULT_MIN_GRAUS = 75;
-const int OSC_DEFAULT_MAX_GRAUS = 105;
+int oscilMinGraus = 70;   // padrão inicial
+int oscilMaxGraus = 110;  // padrão inicial
+const int OSC_DEFAULT_MIN_GRAUS = 70;
+const int OSC_DEFAULT_MAX_GRAUS = 110;
 const int oscilRangeMin = 60;
 const int oscilRangeMax = 120;
 const int oscilRangeStep = 2;
@@ -743,6 +743,14 @@ void loop() {
         break;
         
       case 'F': { // Aumentar velocidade do reservatório (10% por passo)
+        if (!estadoReservatorio) {
+          estadoReservatorio = true;
+          if (pulsoReservatorio == pulsoReservatorioParado) {
+            pulsoReservatorio = ajustarPulsoReservatorio(
+              pulsoReservatorioParado + stepServoReservatorio
+            );
+          }
+        }
         int novoPulso = ajustarPulsoReservatorio(pulsoReservatorio - stepServoReservatorio);
         if (novoPulso == pulsoReservatorio) { // já no máximo
           enviarPercentualReservatorio();
@@ -759,6 +767,14 @@ void loop() {
       }
         
       case 'G': { // Diminuir velocidade do reservatório (10% por passo)
+        if (!estadoReservatorio) {
+          estadoReservatorio = true;
+          if (pulsoReservatorio == pulsoReservatorioParado) {
+            pulsoReservatorio = ajustarPulsoReservatorio(
+              pulsoReservatorioParado + stepServoReservatorio
+            );
+          }
+        }
         int novoPulso = ajustarPulsoReservatorio(pulsoReservatorio + stepServoReservatorio);
         if (novoPulso == pulsoReservatorio) { // já no mínimo (10%)
           enviarPercentualReservatorio();
@@ -945,7 +961,8 @@ void loop() {
         nextSpin = (uint8_t)(nextSpin % spinSeqLen);
       }
       spinStepIndex = nextSpin;
-      aplicarSpinSequenciaIndex(spinStepIndex, true);
+      // Evita rajadas de telemetria a cada bola (reduz pausas no reservatório).
+      aplicarSpinSequenciaIndex(spinStepIndex, false);
     }
 
     anguloAtual = ajustarAngulo(target);

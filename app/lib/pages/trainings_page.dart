@@ -186,24 +186,24 @@ class _TrainingsPageState extends State<TrainingsPage>
       ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Loop': const _SingleTrainingConfig(
       // Loop: mais topspin (top > back).
       ball: _loopBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Push': const _SingleTrainingConfig(
       // Push: mais backspin (back > top) e menor potência de lançamento.
       ball: _pushBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
 
     // Combinados (por enquanto é só um placeholder de configuração base;
@@ -212,50 +212,50 @@ class _TrainingsPageState extends State<TrainingsPage>
       ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Drive(F)Drive(C)': const _SingleTrainingConfig(
       ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Drive(C)Drive(B)': const _SingleTrainingConfig(
       ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Drive(F)Drive(C)Drive(B)': const _SingleTrainingConfig(
       ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Drive(B)Drive(B)Drive(C)': const _SingleTrainingConfig(
       ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Drive(B)Drive(B)Drive(F)': const _SingleTrainingConfig(
       ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Drive aleatório': const _SingleTrainingConfig(
       ball: _driveBall,
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
 
     'Tudo aleatório': const _MultiTrainingConfig(
@@ -263,8 +263,8 @@ class _TrainingsPageState extends State<TrainingsPage>
       balls: [_driveBall, _loopBall, _pushBall],
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
 
     // ===== Novos combinados com 2 ou 3 bolas e mudança de spin =====
@@ -272,50 +272,50 @@ class _TrainingsPageState extends State<TrainingsPage>
       balls: [_pushBall, _driveBall],
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Push(B)Loop(B)': const _MultiTrainingConfig(
       balls: [_pushBall, _loopBall],
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Push(B)Loop(F)': const _MultiTrainingConfig(
       balls: [_pushBall, _loopBall],
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Push(F)Loop(B)': const _MultiTrainingConfig(
       balls: [_pushBall, _loopBall],
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Loop(F)Drive(B)': const _MultiTrainingConfig(
       balls: [_loopBall, _driveBall],
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Push(B)Loop(F)Drive(B)': const _MultiTrainingConfig(
       balls: [_pushBall, _loopBall, _driveBall],
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
     'Loop(F)Drive(F)Drive(B)': const _MultiTrainingConfig(
       balls: [_loopBall, _driveBall, _driveBall],
       reservoirPct: 10,
       oscFreqPct: 0,
-      oscMinAngle: 75,
-      oscMaxAngle: 105,
+      oscMinAngle: 70,
+      oscMaxAngle: 110,
     ),
   };
 
@@ -432,13 +432,13 @@ class _TrainingsPageState extends State<TrainingsPage>
       decoded['oscMinAngle'],
       min: 60,
       max: 116,
-      fallback: 75,
+      fallback: 70,
     );
     var oscMaxAngle = _asInt(
       decoded['oscMaxAngle'],
       min: 64,
       max: 120,
-      fallback: 105,
+      fallback: 110,
     );
     if (oscMaxAngle < oscMinAngle + 4) {
       oscMaxAngle = (oscMinAngle + 4).clamp(64, 120);
@@ -662,6 +662,11 @@ class _TrainingsPageState extends State<TrainingsPage>
       cmds.add('E');
       final targetSteps = ((cfg.reservoirPct - 10) / 10).round().clamp(0, 9);
       cmds.addAll(List.filled(targetSteps, 'F'));
+      // Se for 10% (sem passos), aplica um "kick" leve para garantir partida
+      // mesmo se o toggle E for perdido.
+      if (targetSteps == 0) {
+        cmds.addAll(const ['F', 'G']);
+      }
     }
 
     // Oscilação: liga (K) e ajusta frequência com L (0.02 ≈ 10%/3 por passo)
@@ -671,43 +676,44 @@ class _TrainingsPageState extends State<TrainingsPage>
       cmds.addAll(List.filled(steps, 'L'));
     }
 
-    // Range da oscilação (padrão 75..105). u/v min, w/x max, passo 2°
-    final minDelta = cfg.oscMinAngle - 75;
+    // Range da oscilação (padrão 70..110). u/v min, w/x max, passo 2°
+    final minDelta = cfg.oscMinAngle - 70;
     if (minDelta < 0) {
       cmds.addAll(List.filled((-minDelta / 2).round().clamp(0, 30), 'u'));
     } else if (minDelta > 0) {
       cmds.addAll(List.filled((minDelta / 2).round().clamp(0, 30), 'v'));
     }
 
-    final maxDelta = cfg.oscMaxAngle - 105;
+    final maxDelta = cfg.oscMaxAngle - 110;
     if (maxDelta > 0) {
       cmds.addAll(List.filled((maxDelta / 2).round().clamp(0, 30), 'w'));
     } else if (maxDelta < 0) {
       cmds.addAll(List.filled((-maxDelta / 2).round().clamp(0, 30), 'x'));
     }
 
+    final v = _buildSpinSequenceCommand(cfg.balls);
+    final vBurst = [v, v];
+
     if (!isMulti) {
       // IMPORTANTE: não use comandos incrementais (A/Z) aqui.
       // Eles geram muitos bytes + muita telemetria de volta do firmware e,
       // em algumas condições, isso pode causar perda de comandos no BT.
       // O comando V...; aplica o nível absoluto imediatamente no firmware.
-      final v = _buildSpinSequenceCommand(cfg.balls);
 
-      // Primeiro spin (V), depois periféricos (mantém comportamento atual).
+      // Primeiro spin (V) com redundância, depois periféricos (mantém comportamento atual).
       final sent = await _cmdBus.sendMany([
-        v,
+        ...vBurst,
         ...cmds,
         uCmd,
       ], gap: const Duration(milliseconds: 40));
       return sent;
     }
 
-    // Multi-bola: envia periféricos e, por último, a sequência V (spin por bola).
-    final v = _buildSpinSequenceCommand(cfg.balls);
+    // Multi-bola: envia periféricos e, por último, a sequência V (spin por bola) com redundância.
     final sent = await _cmdBus.sendMany([
       ...cmds,
       uCmd,
-      v,
+      ...vBurst,
     ], gap: const Duration(milliseconds: 40));
     return sent;
   }

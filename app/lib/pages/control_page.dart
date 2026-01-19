@@ -73,8 +73,8 @@ class _ControlPageState extends State<ControlPage>
   static const int _angleStep = 2;
 
   // Range atual de oscilação (iniciado com limites padrão)
-  int _oscMinAngle = 75;
-  int _oscMaxAngle = 105;
+  int _oscMinAngle = 70;
+  int _oscMaxAngle = 110;
 
   double _lastTopSpin = 0.0;
   double _lastBackSpin = 0.0;
