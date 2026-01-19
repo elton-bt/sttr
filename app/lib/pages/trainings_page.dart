@@ -321,6 +321,7 @@ class _TrainingsPageState extends State<TrainingsPage>
 
   String _selectedDrill = 'Drive';
   bool useTime = false;
+  bool _stopWheelsOnFinish = true;
   int reps = 10;
   double seconds = 30;
   bool running = false;
@@ -578,6 +579,12 @@ class _TrainingsPageState extends State<TrainingsPage>
       _cmdBus.resetReps();
     }
 
+    // Preferência: desligar rodas ao final do treino.
+    await _cmdBus.sendMany([
+      'y${_stopWheelsOnFinish ? 1 : 0};',
+      'y${_stopWheelsOnFinish ? 1 : 0};',
+    ], gap: const Duration(milliseconds: 40));
+
     final ok = await _applyTrainingConfig(_selectedDrill, drill);
     if (!ok) {
       _showToast('Falha ao enviar comandos. Verifique a conexão.');
@@ -622,10 +629,17 @@ class _TrainingsPageState extends State<TrainingsPage>
       'T0;',
       'T0;',
     ], gap: const Duration(milliseconds: 40));
-    await _cmdBus.sendMany(const [
-      'H',
-      'H',
-    ], gap: const Duration(milliseconds: 60));
+    if (_stopWheelsOnFinish) {
+      await _cmdBus.sendMany(const [
+        'H',
+        'H',
+      ], gap: const Duration(milliseconds: 60));
+    } else {
+      await _cmdBus.sendMany(const [
+        'p',
+        'p',
+      ], gap: const Duration(milliseconds: 40));
+    }
     if (mounted) {
       setState(() => running = false);
     }
@@ -888,6 +902,10 @@ class _TrainingsPageState extends State<TrainingsPage>
                   onIncrement: _increment,
                   onDecrement: _decrement,
                   onStartPause: _toggleRun,
+                  stopWheelsOnFinish: _stopWheelsOnFinish,
+                  onStopWheelsChanged: (value) {
+                    setState(() => _stopWheelsOnFinish = value);
+                  },
                 ),
                 const SizedBox(height: 12),
                 Card(
@@ -1132,6 +1150,8 @@ class _ControlCard extends StatelessWidget {
     required this.onIncrement,
     required this.onDecrement,
     required this.onStartPause,
+    required this.stopWheelsOnFinish,
+    required this.onStopWheelsChanged,
   });
 
   final String selectedDrill;
@@ -1146,6 +1166,8 @@ class _ControlCard extends StatelessWidget {
   final VoidCallback onIncrement;
   final VoidCallback onDecrement;
   final Future<void> Function() onStartPause;
+  final bool stopWheelsOnFinish;
+  final ValueChanged<bool> onStopWheelsChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1256,7 +1278,10 @@ class _ControlCard extends StatelessWidget {
               style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
             ),
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _ModeChip(
                   label: 'Repetições',
@@ -1264,12 +1289,36 @@ class _ControlCard extends StatelessWidget {
                   highlight: highlight,
                   onTap: () => onModeChanged(false),
                 ),
-                const SizedBox(width: 10),
                 _ModeChip(
                   label: 'Tempo',
                   selected: useTime,
                   highlight: highlight,
                   onTap: () => onModeChanged(true),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1d2940),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Desligar rodas',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Switch(
+                        value: stopWheelsOnFinish,
+                        onChanged: onStopWheelsChanged,
+                        activeColor: highlight,
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
