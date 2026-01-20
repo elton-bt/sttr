@@ -70,7 +70,7 @@ class CommandBus {
   void updateRepsCount(int count) {
     final current = repsProgress.value;
 
-    // Se já finalizou, ignora telemetria atrasada (ou cliques no pushbutton).
+    // Se já finalizou, ignora telemetria atrasada.
     if (current.done) return;
 
     final capped = (current.target > 0)

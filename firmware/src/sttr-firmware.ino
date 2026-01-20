@@ -27,14 +27,16 @@ bool oscilando = false; // Estado da oscilação
 const int LED_PIN_R = 3;
 const int LED_PIN_G = 5;
 const int LED_PIN_B = 6;
-const uint8_t LED_BRIGHTNESS = 80; // 0..255
+const uint8_t LED_BRIGHTNESS = 5; // 0..255
 const bool LED_COMMON_ANODE = false;
-const unsigned long BT_ACTIVE_TIMEOUT_MS = 3000;
+// Pino STATE do módulo BT (HC-05/HC-06). Digital 16 = A2 no Arduino Uno.
+const int BT_STATE_PIN = 16;
+const bool BT_STATE_ACTIVE_HIGH = true;
+const bool BT_STATE_USE_PULLUP = false;
 bool btConnected = false;
-unsigned long lastBtRxMs = 0;
 
 // --- Contador de bolas (modo repetição)
-const int PIN_BOLA = 2;                // pushbutton ou breakbeam (receptor) no D2 (INT0)
+const int PIN_BOLA = 2;                // sensor breakbeam (receptor) no D2 (INT0)
 // Filtro de falsos pulsos (com motores ligados) e debounce.
 // - BALL_CONFIRM_LOW_MS: tempo mínimo em LOW para considerar "bola" (rejeita glitches curtos por ruído/EMI)
 // - BALL_RELEASE_HIGH_MS: tempo em HIGH para liberar próxima contagem (garante 1 contagem por passagem)
@@ -363,6 +365,9 @@ void setup() {
   pinMode(LED_PIN_B, OUTPUT);
   applyLedColor(0, 0, 0);
 
+  // BT STATE (conexão ativa)
+  pinMode(BT_STATE_PIN, BT_STATE_USE_PULLUP ? INPUT_PULLUP : INPUT);
+
   // Sensor de bola (pushbutton/breakbeam) com pull-up interno
   pinMode(PIN_BOLA, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(PIN_BOLA), handleBallPulse, FALLING);
@@ -424,8 +429,6 @@ void loop() {
   // Verifica se há dados recebidos via bluetooth
   if (BTSerial.available() > 0) {
     comando = BTSerial.read();
-    lastBtRxMs = millis();
-    btConnected = true;
 
     // State machine: comando T<num>; (0..12) pode chegar em vários bytes
     if (readingCombinedMode) {
@@ -1195,7 +1198,7 @@ int ajustarVelocidade(int velocidade) {
   return velocidade;
 }
 
-// Função para ajustar ângulo do servo motor dentro do limite de 75 a 105
+// Função para ajustar ângulo do servo motor dentro do limite de 60 a 120
 int ajustarAngulo(int angulo) {
   float limitado = limitarAnguloBase((float)angulo);
   return (int)roundf(limitado);
@@ -1274,7 +1277,7 @@ void pararMotores() {
   oscilando = false;
 
   // Importante: reseta o range para evitar acúmulo de deltas quando o app
-  // aplica range sempre a partir do padrão (75..105).
+  // aplica range sempre a partir do padrão (70..110).
   oscilMinGraus = OSC_DEFAULT_MIN_GRAUS;
   oscilMaxGraus = OSC_DEFAULT_MAX_GRAUS;
 
@@ -1484,10 +1487,8 @@ static void applyLedColor(uint8_t r, uint8_t g, uint8_t b) {
 }
 
 static void updateStatusLed() {
-  const unsigned long now = millis();
-  if (btConnected && now - lastBtRxMs > BT_ACTIVE_TIMEOUT_MS) {
-    btConnected = false;
-  }
+  const int stateRaw = digitalRead(BT_STATE_PIN);
+  btConnected = BT_STATE_ACTIVE_HIGH ? (stateRaw == HIGH) : (stateRaw == LOW);
 
   const bool wheelsRunning = (velocidadeTopSpin > 0 || velocidadeBackSpin > 0);
   const bool reservoirRunning = estadoReservatorio;
