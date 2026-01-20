@@ -153,7 +153,6 @@ class _MultiTrainingConfig extends _TrainingConfig {
   }
 }
 
-// (antigo _DrillConfig foi substituído por _TrainingConfig + _BallConfig)
 
 class TrainingsPage extends StatefulWidget {
   const TrainingsPage({super.key});
@@ -206,8 +205,7 @@ class _TrainingsPageState extends State<TrainingsPage>
       oscMaxAngle: 110,
     ),
 
-    // Combinados (por enquanto é só um placeholder de configuração base;
-    // a lógica específica será implementada depois.)
+    // Combinados 
     'Drive(F)Drive(B)': const _SingleTrainingConfig(
       ball: _driveBall,
       reservoirPct: 10,

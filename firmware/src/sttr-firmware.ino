@@ -36,7 +36,7 @@ const bool BT_STATE_USE_PULLUP = false;
 bool btConnected = false;
 
 // --- Contador de bolas (modo repetição)
-const int PIN_BOLA = 2;                // pushbutton ou breakbeam (receptor) no D2 (INT0)
+const int PIN_BOLA = 2;                // sensor breakbeam (receptor) no D2 (INT0)
 // Filtro de falsos pulsos (com motores ligados) e debounce.
 // - BALL_CONFIRM_LOW_MS: tempo mínimo em LOW para considerar "bola" (rejeita glitches curtos por ruído/EMI)
 // - BALL_RELEASE_HIGH_MS: tempo em HIGH para liberar próxima contagem (garante 1 contagem por passagem)
@@ -1198,7 +1198,7 @@ int ajustarVelocidade(int velocidade) {
   return velocidade;
 }
 
-// Função para ajustar ângulo do servo motor dentro do limite de 75 a 105
+// Função para ajustar ângulo do servo motor dentro do limite de 60 a 120
 int ajustarAngulo(int angulo) {
   float limitado = limitarAnguloBase((float)angulo);
   return (int)roundf(limitado);
@@ -1277,7 +1277,7 @@ void pararMotores() {
   oscilando = false;
 
   // Importante: reseta o range para evitar acúmulo de deltas quando o app
-  // aplica range sempre a partir do padrão (75..105).
+  // aplica range sempre a partir do padrão (70..110).
   oscilMinGraus = OSC_DEFAULT_MIN_GRAUS;
   oscilMaxGraus = OSC_DEFAULT_MAX_GRAUS;
 
