@@ -98,7 +98,10 @@ Observações importantes:
 
 - Selecione um treino (Drive/Loop/Push ou combinados).
 - Escolha modo de encerramento: **Repetições** (por contagem de bolas) ou **Tempo**.
+- (Opcional) Desative **Desligar rodas** para manter as rodas ligadas ao finalizar o treino.
 - Inicie/Pause.
+
+Observação: ao iniciar o treino, as rodas começam alguns segundos antes do reservatório.
 
 **Editar treino**
 
@@ -136,6 +139,7 @@ Comandos de 1 caractere:
 - `E` — Liga/desliga reservatório
 - `F` — Aumenta velocidade do reservatório (10% por passo)
 - `G` — Diminui velocidade do reservatório (10% por passo)
+- `p` — Para somente o reservatório (mantém rodas)
 - `I` — Base para a direita (passo de 2°)
 - `J` — Base para a esquerda (passo de 2°)
 - `K` — Liga/desliga oscilação
@@ -154,6 +158,7 @@ Comandos com número e terminador `;`:
 - `T<num>;` — Define modo de treino combinado (0..12)
 - `Vt1,b1,t2,b2,t3,b3;` — Define sequência de spin por bola (valores 0..40 steps, onde 1 step = 0.25)
 - `U0;` / `U1;` — Desabilita/habilita spin aleatório por bola (usa os presets enviados em `V...;`)
+- `y0;` / `y1;` — Não desliga / desliga rodas ao final do treino
 
 ### 7.2) Telemetria (Firmware → App)
 
@@ -165,13 +170,29 @@ O firmware envia mensagens no formato `*...*`:
 - `*Q<graus>*` — Ângulo da base (ex.: `*Q90*`)
 - `*R<pct>%*` — Oscilação em % (ex.: `*R30%*` ou `*R0%*` desligada)
 - `*S0*` / `*S1*` — Oscilação desligada/ligada
-- `*W<min>,<max>*` — Range min/max da oscilação (ex.: `*W75,105*`)
+- `*W<min>,<max>*` — Range min/max da oscilação (ex.: `*W70,110*`)
 - `*C<num>*` — Contagem de bolas (modo repetições)
 - `*C_DONE*` — Sinaliza que o alvo de repetições foi atingido
 
 ---
 
-## 8) Troubleshooting
+## 8) LED RGB de status (opcional)
+
+Estados exibidos pelo LED RGB:
+
+- **Verde**: robô ligado
+- **Azul**: Bluetooth conectado (via pino STATE do módulo)
+- **Amarelo**: rodas em execução
+- **Vermelho**: rodas + reservatório em execução
+
+Padrões no firmware:
+
+- LED RGB em pinos PWM 3/5/6 (ajustável no código).
+- Pino **STATE** do módulo BT em **A2 (digital 16)**.
+
+---
+
+## 9) Troubleshooting
 
 - Não conecta:
   - Confirme pareamento no Android e selecione o dispositivo correto no app.
