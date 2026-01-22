@@ -25,6 +25,8 @@ E também a **lista de materiais (BOM)**: [docs/manual.md](docs/manual.md)
 	- Básicos (Drive/Loop/Push)
 	- Combinados (padrões F/C/B) e modo aleatório
 	- Encerramento por repetições (contagem de bolas) ou por tempo
+  - Toggle para manter rodas ligadas ao finalizar
+  - Delay de partida do reservatório (rodas aceleram antes da 1ª bola)
 	- Editor de treino com **persistência local** das preferências do usuário
 
 ### Firmware (Arduino/PlatformIO)
@@ -35,6 +37,7 @@ E também a **lista de materiais (BOM)**: [docs/manual.md](docs/manual.md)
 - Treino combinado (modo `T<num>;`) alternando a base a cada bola detectada.
 - Telemetria em tempo real (níveis, ângulo, reservatório, oscilação, contagem de bolas).
 - Taxa de lançamento ajustável via reservatório (referência: ~15 a ~75 bolas/min; detalhes e medições em [docs/manual.md](docs/manual.md)).
+- LED RGB de status (ligado / BT conectado / rodas / rodas+reservatório).
 
 ## Screenshots
 
