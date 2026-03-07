@@ -48,7 +48,7 @@ Observação: o valor real pode variar com tipo/estado das bolas, atrito do disc
 
 - Arduino Uno (ou compatível)
 - Adafruit Motor Shield v2
-- 2x motores DC (TopSpin e BackSpin)
+- 2x motores DC RS-385 (TopSpin e BackSpin)
 - 2x servos (Base e Reservatório)
 - Módulo Bluetooth clássico (ex.: HC-05 / HC-06)
 - Sensor de contagem de bolas (pushbutton ou breakbeam) no pino D2/INT0
@@ -66,10 +66,12 @@ Esta BOM é uma lista prática dos itens usados no robô, separada em **Eletrôn
 | Módulo Bluetooth HC-05 (6 pinos) | 1 | Comunicação com o app | https://pt.aliexpress.com/item/1005006186406885.html?spm=a2g0o.productlist.main.1.2219ae0auAwUOo&algo_pvid=ef6e22ca-6023-427d-a020-118f1ca246d9&algo_exp_id=ef6e22ca-6023-427d-a020-118f1ca246d9-0&pdp_ext_f=%7B%22order%22%3A%22363%22%2C%22spu_best_type%22%3A%22service%22%2C%22eval%22%3A%221%22%2C%22fromPage%22%3A%22search%22%7D&pdp_npi=6%40dis%21BRL%2144.50%2114.25%21%21%2153.99%2117.29%21%402101e2b617691073501762183ebba4%2112000036184498974%21sea%21BR%21901568878%21X%211%210%21n_tag%3A-29919%3Bd%3A66c7211%3Bm03_new_user%3A-29895&curPageLogUid=s4kzy7HfiEzT&utparam-url=scene%3Asearch%7Cquery_from%3A%7Cx_object_id%3A1005006186406885%7C_p_origin_prod%3A |
 | Servo MG996R 180° (base) | 1 | Servo de posição para giro horizontal | https://pt.aliexpress.com/item/1005009497648073.html?spm=a2g0o.order_list.order_list_main.48.7e6acaa42xAwwU&gatewayAdapt=glo2bra |
 | Servo MG996R 360° (reservatório) | 1 | Servo contínuo para disco alimentador | https://pt.aliexpress.com/item/1005009497648073.html?spm=a2g0o.order_list.order_list_main.48.7e6acaa42xAwwU&gatewayAdapt=glo2bra |
-| Motores DC FK-130 (rodas) | 2 | TopSpin e BackSpin | https://pt.aliexpress.com/item/1005005620444029.html?spm=a2g0o.order_list.order_list_main.73.2c8acaa4doZibs&gatewayAdapt=glo2bra |
+| Motores DC RS-385 (rodas) | 2 | TopSpin e BackSpin | https://pt.aliexpress.com/item/1005008490238405.html?spm=a2g0o.order_list.order_list_main.27.6d5bcaa4NB5VsF&gatewayAdapt=glo2bra |
 | Sensor IR Breakbeam (par emissor + receptor) | 1 | Detecção/contagem de bolas no tubo | https://pt.aliexpress.com/item/1005010588411144.html?spm=a2g0o.order_list.order_list_main.38.7e6acaa42xAwwU&gatewayAdapt=glo2bra |
 | Módulo LED RGB | 1 | LED de status (R/G/B) | https://pt.aliexpress.com/item/1005009120503182.html?spm=a2g0o.detail.pcDetailTopMoreOtherSeller.1.63c7V01XV01X7c&gps-id=pcDetailTopMoreOtherSeller&scm=1007.40050.354490.0&scm_id=1007.40050.354490.0&scm-url=1007.40050.354490.0&pvid=1470961d-a52e-4c6c-a8d3-b6388dd64343&_t=gps-id:pcDetailTopMoreOtherSeller,scm-url:1007.40050.354490.0,pvid:1470961d-a52e-4c6c-a8d3-b6388dd64343,tpp_buckets:668%232846%238113%231998&pdp_ext_f=%7B%22order%22%3A%225%22%2C%22eval%22%3A%221%22%2C%22sceneId%22%3A%2230050%22%2C%22fromPage%22%3A%22recommend%22%7D&pdp_npi=6%40dis%21BRL%210.69%210.69%21%21%210.12%210.12%21%402101eee917691076076206972e7f9b%2112000047985974955%21rec%21BR%21901568878%21X%211%210%21n_tag%3A-29919%3Bd%3A66c7211%3Bm03_new_user%3A-29895&utparam-url=scene%3ApcDetailTopMoreOtherSeller%7Cquery_from%3A%7Cx_object_id%3A1005009120503182%7C_p_origin_prod%3A |
 | Fonte de alimentação dupla 30W (D-30A 5V + 12V) | 1 | 12V para motores e 5V para lógica/servos (conforme montagem) | https://pt.aliexpress.com/item/1005006766879800.html?spm=a2g0o.order_list.order_list_main.58.2c8acaa4doZibs&gatewayAdapt=glo2bra |
+| Capacitor cerâmico 100 nF (0.1 µF) | 2 | Supressão EMI: entre terminais (+) e (−) de cada motor RS-385 | — |
+| Capacitor cerâmico 10 nF (0.01 µF) | 4 | Supressão EMI: terminais → carcaça de cada motor RS-385 (2 por motor) | — |
 
 #### Estrutural
 
@@ -79,9 +81,26 @@ Esta BOM é uma lista prática dos itens usados no robô, separada em **Eletrôn
 | MDF 3mm | 1 | Estruturas/chapas | https://www.leomadeiras.com.br/p/10280127/mdf-branco-pintado-3mm-2750x1850mm-1-face-eucatex?srsltid=AfmBOooFdjEVUksWV7RH80SShwAVqoKACn4cs3HmPEGHqhVsQ-wKRk0K#wrapper |
 | MDF 6mm | 1 | Estruturas/chapas | https://www.leomadeiras.com.br/p/10280067/mdf-branco-pintado-6mm-2750x1850mm-1-face-eucatex#wrapper |
 | PETG (reservatório) | 1 | Material do reservatório | https://www.amazon.com.br/dp/B0C59GLHHX/ref=olp-opf-redir?aod=1&pd_rd_w=Vi2bG&content-id=amzn1.sym.b1d55d73-5f69-473d-a3f9-8406ebb9640d&pf_rd_p=b1d55d73-5f69-473d-a3f9-8406ebb9640d&pf_rd_r=42NQP7YC3YQCPVPXSZXY&pd_rd_wg=RKoqj&pd_rd_r=43da01c0-7233-43f6-93f6-1b0eb90db07f&pd_rd_i=B0C59GLHHX&ref_=pd_bap_d_grid_rp_0_1_ec_sbo |
-| Parafusos (kit) | 1 | Fixação geral | https://pt.aliexpress.com/item/1005009911287783.html?spm=a2g0o.order_list.order_list_main.17.9772caa4OZA1XP&gatewayAdapt=glo2bra |
+| Kit parafusos M3 + porcas e arruelas | 1 | Fixação geral (ver detalhamento abaixo) | https://pt.aliexpress.com/item/1005009911287783.html?spm=a2g0o.order_list.order_list_main.17.9772caa4OZA1XP&gatewayAdapt=glo2bra |
+| Parafuso allen sem cabeça M4×4 | 4 | Fixação das rodas ao eixo do motor | https://pt.aliexpress.com/item/1005005038804395.html?spm=a2g0o.order_list.order_list_main.88.2c8acaa4doZibs&gatewayAdapt=glo2bra |
 | Tomada de painel p/ fonte (AC-01A) | 1 | Entrada AC na caixa/montagem | https://pt.aliexpress.com/item/1005006361356458.html?spm=a2g0o.order_list.order_list_main.33.7e6acaa42xAwwU&gatewayAdapt=glo2bra |
-| Parafuso allen sem cabeça (para rodas) | 1 | Fixação das rodas no eixo | https://pt.aliexpress.com/item/1005005038804395.html?spm=a2g0o.order_list.order_list_main.88.2c8acaa4doZibs&gatewayAdapt=glo2bra |
+
+##### Detalhamento dos parafusos
+
+| Parafuso | Qtde | Posição / Uso |
+|---|---:|---|
+| M3×8 | 3 | Disco ao suporte do disco |
+| M3×30 | 1 | Suporte do disco ao servo do reservatório |
+| M3×8 + porca | 3 | Tubo de entrada ao tubo de saída |
+| M3×20 | 1 | Tubo de entrada ao servo da base |
+| M3×20 + porca e arruela | 4 | Servo da base |
+| M3×8 | 4 | Suporte do motor ao tubo de saída |
+| M3×30 + porca | 4 | Laterais do suporte do motor |
+| M3×12 | 2 | Sensor IR ao tubo de saída |
+| M3×20 + porca e arruela | 4 | Servo do reservatório |
+| M3×12 + porca | 2 | Base do reservatório ao tubo de entrada |
+| M3×8 + porca | 2 | Logo e proteção de queda de bola ao PETG do reservatório |
+| M4×4 allen sem cabeça | 4 | Rodas ao eixo do motor |
 | Terminais engate fêmea | 5 | Conexões rápidas | https://www.proelis.com.br/terminal-engate-femea-ef4228-crimper.php |
 | Terminais olhal | 7 | Conexões em parafuso/borne | https://www.mundoeletrico.com.br/produto/65a1927bc1121b138bbc50ad/terminal-olhal-1-5-2-5mm-m5-c-100-pcs-ol2310?gad_source=1&gad_campaignid=22437994444&gclid=EAIaIQobChMIqqLX2umfkgMVzmdIAB3uAjHYEAQYAiABEgLbnPD_BwE |
 | Kit cabos Dupont (jumpers) | 1 | Prototipagem/ligação de sinais | https://www.mercadolivre.com.br/kit-cabo-jumper-macho-macho--macho-femea--femea-femea-120x/up/MLBU2299178999?pdp_filters=item_id:MLB3626514181&matt_tool=76467042&matt_internal_campaign_id=352567815&matt_word=&matt_source=google&matt_campaign_id=22060114741&matt_ad_group_id=179768890499&matt_match_type=&matt_network=g&matt_device=c&matt_creative=752099105674&matt_keyword=&matt_ad_position=&matt_ad_type=pla&matt_merchant_id=549605439&matt_product_id=MLB3626514181&matt_product_partition_id=2419768794189&matt_target_id=pla-2419768794189&cq_src=google_ads&cq_cmp=22060114741&cq_net=g&cq_plt=gp&cq_med=pla&gad_source=1&gad_campaignid=22060114741&gclid=EAIaIQobChMIn_KF8OmfkgMV6GJIAB0kVReJEAQYAiABEgJcTPD_BwE |
@@ -117,15 +136,35 @@ Referências oficiais da Adafruit (com fotos do ponto de corte e do conector de 
 
 Motores DC com escovas geram **ruído elétrico (EMI)** que pode causar leituras erradas de sensores, interferência no Bluetooth/serial e resets aleatórios. A Adafruit recomenda usar **capacitores cerâmicos** diretamente nos terminais do motor.
 
-Se os seus motores vierem com capacitores no kit, **solde 1 capacitor em paralelo com os terminais do motor** (o mais próximo possível do motor):
+Para os motores **RS-385**, solde **3 capacitores cerâmicos por motor** (o mais próximo possível do motor):
+
+| Capacitor | Ligação | Valor |
+|---|---|---|
+| C1 | Terminal (+) ↔ Terminal (−) | 100 nF (0.1 µF) |
+| C2 | Terminal (+) ↔ Carcaça metálica | 10 nF (0.01 µF) |
+| C3 | Terminal (−) ↔ Carcaça metálica | 10 nF (0.01 µF) |
 
 ```text
-    Motor DC
-  + o-----+-----o -
-          | |
-          | |   capacitor (em paralelo)
-          | |
-          +
+         Motor DC RS-385
+
+         ┌─────────────┐
+    (+) ─┤             ├─ (−)
+         │  ┌───────┐  │
+    ┌────┼──┤ C1    ├──┼────┐
+    │    │  │100 nF │  │    │
+    │    │  └───────┘  │    │
+    │    │             │    │
+    │    └──────┬──────┘    │
+    │           │ carcaça   │
+    │     ┌────┴────┐      │
+    │     │         │      │
+    ├─C2──┤  10 nF  │      │
+    │     │         │      │
+    │     │         ├──C3──┤
+    │     │  10 nF  │      │
+    │     └─────────┘      │
+    │                      │
+   (+)                    (−)
 ```
 
 Referência (FAQ da Adafruit):
