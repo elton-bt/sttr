@@ -240,9 +240,9 @@ class _ControlPageState extends State<ControlPage>
 
   double _pwmToLevel(int pwm) {
     // compat opcional se algum firmware antigo ainda mandar PWM:
-    // agora: 0..60 -> 0..10
+    // agora: 0..200 -> 0..10  (RS385)
     const pwmMin = 0.0;
-    const pwmMax = 60.0;
+    const pwmMax = 200.0;
     const levelMin = _spinMin; // 0.0
     const levelMax = _spinMax; // 10.0
     final clamped = pwm.clamp(pwmMin.toInt(), pwmMax.toInt()).toDouble();

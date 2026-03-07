@@ -100,7 +100,7 @@ float baseCurrentAngle = 90.0f;
 unsigned long lastBaseUpdateMs = 0;
 
 // ====== Escala nova (app): 0.00 -> 10.00 (passo 0.25)
-// Mapeamento interno (PWM do shield): 0 -> 60
+// Mapeamento interno (PWM do shield): 0 -> 255  (RS385)
 static const float SPIN_LEVEL_MIN = 0.0f;
 static const float SPIN_LEVEL_MAX = 10.0f;
 static const float SPIN_LEVEL_STEP = 0.25f;
@@ -108,12 +108,12 @@ static const float SPIN_LEVEL_EPS = 1e-3f; // para tratar 0 com tolerância
 static const float SPIN_LEVEL_START_ON = 0.25f; // nível mínimo para acionar motor
 
 static const int SPIN_PWM_MIN = 0;
-static const int SPIN_PWM_MAX = 60;
-static const int SPIN_PWM_MIN_ON = 15; // PWM mínimo efetivo (roda começa a girar)
+static const int SPIN_PWM_MAX = 200;  // RS385: ~78% do duty cycle (evita velocidade excessiva)
+static const int SPIN_PWM_MIN_ON = 50; // RS385: PWM mínimo para as rodas girarem
 
 // Variáveis e estados iniciais dos motores
-int velocidadeTopSpin = 0;   // PWM efetivo (15..60 quando ligado)
-int velocidadeBackSpin = 0;  // PWM efetivo (15..60 quando ligado)
+int velocidadeTopSpin = 0;   // PWM efetivo (50..255 quando ligado)
+int velocidadeBackSpin = 0;  // PWM efetivo (50..255 quando ligado)
 
 // Estados em "nível" (0.5..10.0)
 float nivelTopSpin = 0.0f;
@@ -1176,7 +1176,7 @@ static float roundToStep(float v, float step) {
   return roundf(v / step) * step;
 }
 
-// Converte nível (0.00..10.00) para PWM (0..60)
+// Converte nível (0.00..10.00) para PWM (0..255)  [RS385]
 static int nivelParaPwm(float nivel) {
   float n = nivel;
   if (n < SPIN_LEVEL_MIN) n = SPIN_LEVEL_MIN;
@@ -1191,7 +1191,7 @@ static int nivelParaPwm(float nivel) {
   return ajustarVelocidade((int)roundf(pwm));
 }
 
-// Função para ajustar velocidade topspin e backspin dentro do limite de 0 a 60
+// Função para ajustar velocidade topspin e backspin dentro do limite de 0 a 255
 int ajustarVelocidade(int velocidade) {
   if (velocidade > SPIN_PWM_MAX) return SPIN_PWM_MAX;
   if (velocidade < SPIN_PWM_MIN) return SPIN_PWM_MIN;
