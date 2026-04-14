@@ -171,28 +171,31 @@ Referência (FAQ da Adafruit):
 
 - https://learn.adafruit.com/adafruit-motor-shield-v2-for-arduino/faq
 
-### Distribuição de 5V (3 pontos de VCC)
+### Distribuição de 5V e GND (3 pontos de VCC + 1 GND extra)
 
-Além dos servos (que no robô usam **5V externo dedicado**), ainda há periféricos que precisam de **5V**. Na prática, são necessários **3 pontos de 5V**:
+Além dos servos (que no robô usam **5V externo dedicado**), ainda há periféricos que precisam de **5V**. Na prática, são necessários **3 pontos de 5V** e **1 ponto extra de GND**:
 
-- 1× para o **módulo Bluetooth**
-- 1× para o **IR Breakbeam — emissor (TX)**
-- 1× para o **IR Breakbeam — receptor (RX)**
+- 5V 1× para o **módulo Bluetooth**
+- 5V 1× para o **IR Breakbeam — emissor (TX)**
+- 5V 1× para o **IR Breakbeam — receptor (RX)**
+- GND 1× extra para o **IR Breakbeam — receptor (RX)**
 
-O Motor Shield v2 normalmente expõe **apenas 1 ponto “fácil” de 5V** no conjunto de headers de alimentação. Para evitar “gambiarras” com emendas no mesmo fio, a montagem do robô prevê adicionar **dois pontos extras** soldando barras de pinos macho no shield:
+O Motor Shield v2 normalmente expõe **apenas 1 ponto “fácil” de 5V** no conjunto de headers de alimentação. Para evitar “gambiarras” com emendas no mesmo fio, a montagem do robô prevê adicionar **dois pontos extras de 5V e um de GND** soldando barras de pinos macho no shield:
 
 1) **Header de 5V ao lado do conector já existente**: solde uma **barra de pinos macho** no header de **5V** que fica ao lado do que já vem com barra fêmea, para ter mais uma saída de 5V/GND.
 
-2) **VCC no conector ICSP**: solde uma **barra de pinos macho** no pino **VCC (5V)** do conector **ICSP** (no shield/stack com o Arduino). O ICSP do Arduino Uno possui um pino **VCC** (5V), útil como ponto adicional de distribuição.
+2) **VCC e GND no conector ICSP**: solde uma **barra de pinos macho** nos pinos **VCC (5V)** e **GND** do conector **ICSP** (no shield/stack com o Arduino). O ICSP do Arduino Uno possui pinos **VCC** (5V) e **GND**, úteis como pontos adicionais de distribuição.
+
+> **Sugestão de uso do ICSP:** como o sensor IR Breakbeam (receptor) possui apenas 2 fios (VCC e GND), ele é o candidato ideal para ser conectado nos pinos do ICSP, liberando os headers de alimentação para os demais periféricos.
 
 Diagrama (conceitual):
 
 ```text
 Motor Shield v2 (topo) / Arduino Uno
 
-  [5V/GND header]  -> Bluetooth
-  [5V/GND header]  -> Breakbeam TX (emissor)
-  [ICSP: VCC/GND]  -> Breakbeam RX (receptor)
+  [5V/GND header]      -> Bluetooth
+  [5V/GND header]      -> Breakbeam TX — emissor (apenas VCC)
+  [ICSP: VCC + GND]    -> Breakbeam RX — receptor (VCC + GND)
 
 Importante: todos compartilham o mesmo GND.
 ```
@@ -318,9 +321,28 @@ Observações importantes:
 - Selecione um treino (Drive/Loop/Push ou combinados).
 - Escolha modo de encerramento: **Repetições** (por contagem de bolas) ou **Tempo**.
 - (Opcional) Desative **Desligar rodas** para manter as rodas ligadas ao finalizar o treino.
+- (Opcional) Ative **Multiusuário** para repetir o ciclo automaticamente entre jogadores.
 - Inicie/Pause.
 
 Observação: ao iniciar o treino, as rodas começam alguns segundos antes do reservatório.
+
+**Modo Multiusuário**
+
+Quando habilitado, o treino não encerra definitivamente ao atingir o alvo (repetições ou tempo). Em vez disso:
+
+1. O robô para o reservatório (e as rodas, se "Desligar rodas" estiver ativo).
+2. Aguarda **7 segundos** para o próximo jogador se posicionar.
+3. Reinicia o ciclo automaticamente com a mesma configuração.
+4. O loop continua indefinidamente até o usuário tocar em **Pausar**.
+
+Comportamento do reinício:
+
+- **Desligar rodas = ON**: reinício completo (rodas + reservatório são religados do zero, com o delay padrão entre rodas e reservatório).
+- **Desligar rodas = OFF**: reinício leve (rodas continuam girando; apenas reservatório, modo combinado, oscilação e contagem são reconfigurados).
+
+A lógica de multiusuário é 100% no app — nenhuma modificação de firmware é necessária. O app simplesmente reenvia os comandos de configuração ao firmware após o intervalo de espera.
+
+Implementação relevante: [`_restartDrillMultiUser()`](../app/lib/pages/trainings_page.dart) e [`_handleMultiUserTimeEnd()`](../app/lib/pages/trainings_page.dart).
 
 **Editar treino**
 
