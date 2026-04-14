@@ -320,7 +320,10 @@ class _TrainingsPageState extends State<TrainingsPage>
   String _selectedDrill = 'Drive';
   bool useTime = false;
   bool _stopWheelsOnFinish = true;
+  bool _multiUser = false;
+  Timer? _multiUserRestartTimer;
   static const Duration _reservoirStartDelay = Duration(milliseconds: 3000);
+  static const Duration _multiUserGap = Duration(seconds: 7);
   int reps = 10;
   double seconds = 30;
   bool running = false;
@@ -495,6 +498,7 @@ class _TrainingsPageState extends State<TrainingsPage>
   void dispose() {
     _repsNotifier.removeListener(_handleRepsProgress);
     _stopTimer?.cancel();
+    _multiUserRestartTimer?.cancel();
     _timeUiTimer?.cancel();
     super.dispose();
   }
@@ -540,7 +544,15 @@ class _TrainingsPageState extends State<TrainingsPage>
 
     if (!useTime && progress.done && running) {
       _stopTimer?.cancel();
-      setState(() => running = false);
+      if (_multiUser) {
+        _multiUserRestartTimer?.cancel();
+        _multiUserRestartTimer = Timer(
+          _multiUserGap,
+          _restartDrillMultiUser,
+        );
+      } else {
+        setState(() => running = false);
+      }
     }
   }
 
@@ -607,9 +619,14 @@ class _TrainingsPageState extends State<TrainingsPage>
 
       if (remaining <= Duration.zero) {
         // Se demorou demais para preparar/enviar comandos, para imediatamente.
-        scheduleMicrotask(_stopDrill);
+        scheduleMicrotask(
+          _multiUser ? _handleMultiUserTimeEnd : _stopDrill,
+        );
       } else {
-        _stopTimer = Timer(remaining, _stopDrill);
+        _stopTimer = Timer(
+          remaining,
+          _multiUser ? _handleMultiUserTimeEnd : _stopDrill,
+        );
       }
     }
 
@@ -620,6 +637,8 @@ class _TrainingsPageState extends State<TrainingsPage>
   Future<void> _stopDrill() async {
     _stopTimer?.cancel();
     _stopTimer = null;
+    _multiUserRestartTimer?.cancel();
+    _multiUserRestartTimer = null;
     _stopTimeUi();
     // Best-effort: com timeout no CommandBus, não fica preso se o BT travar.
     // Envia redundante (idempotente) para aumentar chance de parar mesmo
@@ -641,6 +660,138 @@ class _TrainingsPageState extends State<TrainingsPage>
     }
     if (mounted) {
       setState(() => running = false);
+    }
+  }
+
+  /// Chamado quando o timer de tempo expira e multiusuário está ativo.
+  /// Para o reservatório e agenda o reinício após [_multiUserGap].
+  Future<void> _handleMultiUserTimeEnd() async {
+    _stopTimer?.cancel();
+    _stopTimer = null;
+    _stopTimeUi();
+
+    if (!_multiUser) {
+      // Multiusuário foi desabilitado enquanto o timer rodava.
+      await _stopDrill();
+      return;
+    }
+
+    // Para o ciclo atual (reservatório + combinado) sem desligar rodas.
+    await _cmdBus.sendMany(const [
+      'T0;',
+      'T0;',
+    ], gap: const Duration(milliseconds: 40));
+    if (_stopWheelsOnFinish) {
+      await _cmdBus.sendMany(const [
+        'H',
+        'H',
+      ], gap: const Duration(milliseconds: 60));
+    } else {
+      await _cmdBus.sendMany(const [
+        'p',
+        'p',
+      ], gap: const Duration(milliseconds: 40));
+    }
+
+    _multiUserRestartTimer?.cancel();
+    _multiUserRestartTimer = Timer(
+      _multiUserGap,
+      _restartDrillMultiUser,
+    );
+  }
+
+  /// Reinicia o treino para o próximo usuário.
+  /// Se [_stopWheelsOnFinish], faz reinício completo via [_startDrill].
+  /// Caso contrário, faz reinício leve (rodas continuam girando).
+  Future<void> _restartDrillMultiUser() async {
+    _multiUserRestartTimer = null;
+    if (!mounted || !running) return;
+    if (!_multiUser) {
+      if (mounted) setState(() => running = false);
+      return;
+    }
+    if (!_cmdBus.isConnected) {
+      if (mounted) setState(() => running = false);
+      return;
+    }
+
+    final drill = _drills[_selectedDrill];
+    if (drill == null) {
+      if (mounted) setState(() => running = false);
+      return;
+    }
+
+    _cmdBus.resetReps();
+
+    if (_stopWheelsOnFinish) {
+      // Rodas foram paradas — reinício completo.
+      await _startDrill();
+      return;
+    }
+
+    // Reinício leve: rodas continuam girando, firmware zerou combined/spin/osc/reservoir.
+
+    // 1. Alvo de repetições
+    if (!useTime) {
+      await _cmdBus.sendMany([
+        'R$reps;',
+        'R$reps;',
+      ], gap: const Duration(milliseconds: 60));
+      _cmdBus.setRepsTarget(reps);
+    } else {
+      await _cmdBus.sendMany(const [
+        'R0;',
+        'R0;',
+      ], gap: const Duration(milliseconds: 60));
+    }
+
+    await _cmdBus.send('y0;'); // stopWheelsOnFinish = false (redundante mas seguro)
+
+    // 2. Spin aleatório
+    final spinRandom = _selectedDrill == 'Tudo aleatório';
+    await _cmdBus.send(spinRandom ? 'U1;' : 'U0;');
+
+    // 3. Sequência de spin
+    final v = _buildSpinSequenceCommand(drill.balls);
+    await _cmdBus.sendMany([v, v], gap: const Duration(milliseconds: 40));
+
+    // 4. Oscilação (firmware manteve freq/range, só precisa reativar)
+    final isCombined = _isCombinedDrillName(_selectedDrill);
+    final effectiveOsc = isCombined ? 0 : drill.oscFreqPct;
+    if (effectiveOsc > 0) {
+      await _cmdBus.send('K');
+    }
+
+    // 5. Modo combinado
+    final combinedMode = _combinedModeByName[_selectedDrill] ?? 0;
+    await _cmdBus.sendMany([
+      'T$combinedMode;',
+      'T$combinedMode;',
+    ], gap: const Duration(milliseconds: 60));
+
+    // 6. Reservatório
+    final reservoirCmds = <String>[];
+    if (drill.reservoirPct > 0) {
+      reservoirCmds.add('E');
+      final targetSteps =
+          ((drill.reservoirPct - 10) / 10).round().clamp(0, 9);
+      reservoirCmds.addAll(List.filled(targetSteps, 'F'));
+      if (targetSteps == 0) {
+        reservoirCmds.addAll(const ['F', 'G']);
+      }
+    }
+    if (reservoirCmds.isNotEmpty) {
+      await _cmdBus.sendMany(
+        reservoirCmds,
+        gap: const Duration(milliseconds: 40),
+      );
+    }
+
+    // 7. Modo tempo: reinicia o timer
+    if (useTime) {
+      final requested = Duration(seconds: seconds.round());
+      _startTimeUi(startedAt: DateTime.now(), requested: requested);
+      _stopTimer = Timer(requested, _handleMultiUserTimeEnd);
     }
   }
 
@@ -828,6 +979,8 @@ class _TrainingsPageState extends State<TrainingsPage>
         _selectedDrill = name;
         running = false;
         _stopTimer?.cancel();
+        _multiUserRestartTimer?.cancel();
+        _multiUserRestartTimer = null;
       });
     }
   }
@@ -922,6 +1075,15 @@ class _TrainingsPageState extends State<TrainingsPage>
                   stopWheelsOnFinish: _stopWheelsOnFinish,
                   onStopWheelsChanged: (value) {
                     setState(() => _stopWheelsOnFinish = value);
+                  },
+                  multiUser: _multiUser,
+                  onMultiUserChanged: (value) {
+                    setState(() => _multiUser = value);
+                    if (!value && _multiUserRestartTimer != null) {
+                      _multiUserRestartTimer!.cancel();
+                      _multiUserRestartTimer = null;
+                      setState(() => running = false);
+                    }
                   },
                 ),
                 const SizedBox(height: 12),
@@ -1169,6 +1331,8 @@ class _ControlCard extends StatelessWidget {
     required this.onStartPause,
     required this.stopWheelsOnFinish,
     required this.onStopWheelsChanged,
+    required this.multiUser,
+    required this.onMultiUserChanged,
   });
 
   final String selectedDrill;
@@ -1185,6 +1349,8 @@ class _ControlCard extends StatelessWidget {
   final Future<void> Function() onStartPause;
   final bool stopWheelsOnFinish;
   final ValueChanged<bool> onStopWheelsChanged;
+  final bool multiUser;
+  final ValueChanged<bool> onMultiUserChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1332,6 +1498,31 @@ class _ControlCard extends StatelessWidget {
                       Switch(
                         value: stopWheelsOnFinish,
                         onChanged: onStopWheelsChanged,
+                        activeColor: highlight,
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1d2940),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Multiusuário',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Switch(
+                        value: multiUser,
+                        onChanged: onMultiUserChanged,
                         activeColor: highlight,
                       ),
                     ],
