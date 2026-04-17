@@ -441,3 +441,8 @@ Padrões no firmware:
   - Nível `0.00` significa desligado; aumente gradualmente (passo 0.25).
 - Base não centraliza em 90°:
   - Ajuste `SERVO_BASE_TRIM_GRAUS` no firmware.
+- LED RGB não fica azul após conectar ao Bluetooth (fica verde):
+  - O LED azul depende do pino **STATE** do módulo HC-05. Alguns módulos (mesmo modelo/lote) possuem o pino STATE defeituoso — a tensão permanece em ~0V independente do estado da conexão Bluetooth.
+  - **Como diagnosticar:** desconecte o fio STATE do Arduino, conecte o celular ao módulo via Bluetooth e meça com multímetro a tensão entre o pino **STATE** e o **GND** diretamente no módulo HC-05. Com a conexão ativa, deve marcar **~3.3V**. Se marcar **~0V**, o módulo está com defeito no pino STATE.
+  - **Solução:** substitua o módulo HC-05 por outro. Antes de instalar, repita o teste de tensão no pino STATE para confirmar que o novo módulo funciona corretamente.
+  - **Observação:** esse defeito afeta apenas o pino STATE (e tudo que depende dele, como o LED de status). A comunicação Bluetooth (envio/recebimento de comandos) funciona normalmente mesmo com o STATE defeituoso.
